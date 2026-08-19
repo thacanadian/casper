@@ -14,9 +14,10 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.casper.ai.connections.ConnectionConfigStore
 import com.casper.ai.connections.OAuthBrokerManager
+import com.casper.ai.mind.FactExtractor
 import com.casper.ai.presence.CasperPresenceService
 import com.casper.ai.security.SecretStore
-import com.casper.ai.ui.CasperAppV07
+import com.casper.ai.ui.CasperAppV08
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -26,6 +27,7 @@ class MainActivity : ComponentActivity() {
     private val runtime by lazy { (application as CasperApplication).runtime }
     private val openBriefingRequest = MutableStateFlow(false)
     private val openConnectionsRequest = MutableStateFlow(false)
+    private val openMindRequest = MutableStateFlow(false)
     private var manualWakeRequested = false
     private var voicePreviewRequested = false
 
@@ -58,10 +60,11 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            CasperAppV07(
+            CasperAppV08(
                 runtime = runtime,
                 openBriefingRequest = openBriefingRequest,
                 openConnectionsRequest = openConnectionsRequest,
+                openMindRequest = openMindRequest,
             )
         }
     }
@@ -93,6 +96,10 @@ class MainActivity : ComponentActivity() {
             openConnectionsRequest.value = true
             intent.removeExtra(EXTRA_OPEN_CONNECTIONS)
         }
+        if (intent.getBooleanExtra(EXTRA_OPEN_MIND, false) || intent.action == ACTION_OPEN_MIND) {
+            openMindRequest.value = true
+            intent.removeExtra(EXTRA_OPEN_MIND)
+        }
         if (intent.getBooleanExtra(EXTRA_MANUAL_WAKE, false) || intent.action == ACTION_MANUAL_WAKE) {
             manualWakeRequested = true
             intent.removeExtra(EXTRA_MANUAL_WAKE)
@@ -107,21 +114,30 @@ class MainActivity : ComponentActivity() {
         }?.trim()?.takeIf { it.isNotBlank() }
         if (shared != null) {
             val clipped = shared.take(MAX_SHARED_TEXT_CHARS)
-            runtime.memory.addMemory(
-                content = "User just shared this with CASPER from Android: $clipped",
-                category = "temporary",
-                source = "android_share",
-                expiresAt = System.currentTimeMillis() + SHARED_MEMORY_TTL_MS,
-            )
-            runtime.memory.addInsight(
-                kind = "android_share",
-                title = "SHARED TO CASPER",
-                body = "Captured from Android. Ask CASPER to summarize, research, compare, save, or act on it. Preview: ${clipped.replace(Regex("\\s+"), " ").take(180)}",
-                priority = "normal",
-                fingerprint = "android-share-${clipped.hashCode()}-${System.currentTimeMillis() / 60_000L}",
-            )
-            runtime.memory.logActivity("android_share_in", "Captured ${clipped.length} characters into local CASPER memory", "ok")
-            Toast.makeText(this, "Shared to CASPER — ask me what to do with it.", Toast.LENGTH_SHORT).show()
+            if (FactExtractor.looksSensitive(clipped)) {
+                runtime.memory.logActivity("android_share_privacy", "Blocked credential-like shared content from CASPER memory", "protected")
+                Toast.makeText(
+                    this,
+                    "CASPER detected credential-like content and did not save it to memory.",
+                    Toast.LENGTH_LONG,
+                ).show()
+            } else {
+                runtime.memory.addMemory(
+                    content = "User just shared this with CASPER from Android: $clipped",
+                    category = "temporary",
+                    source = "android_share",
+                    expiresAt = System.currentTimeMillis() + SHARED_MEMORY_TTL_MS,
+                )
+                runtime.memory.addInsight(
+                    kind = "android_share",
+                    title = "SHARED TO CASPER",
+                    body = "Captured from Android. Ask CASPER to summarize, research, compare, save, or act on it. Preview: ${clipped.replace(Regex("\\s+"), " ").take(180)}",
+                    priority = "normal",
+                    fingerprint = "android-share-${clipped.hashCode()}-${System.currentTimeMillis() / 60_000L}",
+                )
+                runtime.memory.logActivity("android_share_in", "Captured ${clipped.length} characters into local CASPER memory", "ok")
+                Toast.makeText(this, "Shared to CASPER — ask me what to do with it.", Toast.LENGTH_SHORT).show()
+            }
             intent.removeExtra(Intent.EXTRA_TEXT)
             intent.removeExtra(Intent.EXTRA_PROCESS_TEXT)
         }
@@ -178,10 +194,12 @@ class MainActivity : ComponentActivity() {
     companion object {
         const val EXTRA_OPEN_BRIEFING = "com.casper.ai.extra.OPEN_BRIEFING"
         const val EXTRA_OPEN_CONNECTIONS = "com.casper.ai.extra.OPEN_CONNECTIONS"
+        const val EXTRA_OPEN_MIND = "com.casper.ai.extra.OPEN_MIND"
         const val EXTRA_MANUAL_WAKE = "com.casper.ai.extra.MANUAL_WAKE"
         const val ACTION_MANUAL_WAKE = "com.casper.ai.action.MANUAL_WAKE_ACTIVITY"
         const val ACTION_OPEN_BRIEFING = "com.casper.ai.action.OPEN_BRIEFING_ACTIVITY"
         const val ACTION_OPEN_CONNECTIONS = "com.casper.ai.action.OPEN_CONNECTIONS_ACTIVITY"
+        const val ACTION_OPEN_MIND = "com.casper.ai.action.OPEN_MIND_ACTIVITY"
         const val ACTION_PREVIEW_VOICE = "com.casper.ai.action.PREVIEW_VOICE_ACTIVITY"
         private const val MAX_SHARED_TEXT_CHARS = 24_000
         private const val SHARED_MEMORY_TTL_MS = 14L * 24L * 60L * 60L * 1000L

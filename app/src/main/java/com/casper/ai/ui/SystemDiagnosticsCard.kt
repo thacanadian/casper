@@ -34,6 +34,7 @@ import androidx.core.content.ContextCompat
 import com.casper.ai.connections.ConnectionConfigStore
 import com.casper.ai.core.CasperRuntime
 import com.casper.ai.google.GoogleSessionStore
+import com.casper.ai.memory.conversationHealth
 import com.casper.ai.presence.WakeWordModelManager
 import com.casper.ai.security.SecretStore
 import com.casper.ai.services.CasperAccessibilityService
@@ -97,8 +98,11 @@ private fun buildDiagnostics(context: Context, runtime: CasperRuntime, modelPath
     val overlay = Settings.canDrawOverlays(context)
     val batteryExempt = power?.isIgnoringBatteryOptimizations(context.packageName) == true
     val voice = runtime.voice.voiceProfile()
+    val mind = runtime.mind.health()
+    val conversation = runtime.memory.conversationHealth()
 
     return listOf(
+        DiagnosticRow("CASPER Mind", true, "${mind.currentFacts} current facts · ${mind.entities} entities · ${mind.corrections} corrections · ${conversation.messagesLast24h} messages/24h"),
         DiagnosticRow("Microphone", mic, if (mic) "Wake / voice input permitted" else "Grant microphone permission"),
         DiagnosticRow("CASPER Voice", voice != null, voice?.let { "${it.locale} · ${if (it.networkRequired) "network" else "local"} · ${it.voiceName}" } ?: "Android TTS initializing"),
         DiagnosticRow("CASPER Presence overlay", overlay, if (overlay) "Floating conversation HUD permitted" else "Enable Draw over other apps"),
