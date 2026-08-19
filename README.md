@@ -1,79 +1,31 @@
-# CASPER Android v0.1
+# CASPER Android
 
-CASPER is a private personal AI operating system for Android. This repository is the first native foundation, intentionally designed to grow into a multi-device agent rather than a one-off chatbot.
+CASPER is a private personal AI operating system for Android. It is being built as a model-independent, multi-device agent rather than a one-off chatbot.
 
-## What already exists in this scaffold
+## v0.2 foundation
 
 - Native Kotlin + Jetpack Compose Android application
-- Animated aerospace/HUD-inspired CASPER core
-- Text conversation loop
-- Android on-device SpeechRecognizer integration
-- Android TextToSpeech responses
-- LiteRT-LM 0.16.1 integration with GPU -> CPU fallback
-- Importable `.litertlm` local model rather than bloating the APK
-- Persistent SQLite message, memory, notification, and activity stores
+- Aerospace/HUD-inspired animated CASPER core
+- Text conversation loop + Android speech recognition + TTS
+- LiteRT-LM local model with GPU -> CPU fallback
+- Importable `.litertlm` model
+- SQLite messages, memory, notifications, and audit history
 - Automatic temporary memory with 14-day expiry
-- Explicit permanent-memory phrases such as `remember this` / `never forget`
-- NotificationListenerService foundation
-- AccessibilityService foundation for screen context and device control
-- Android command router with initial commands:
-  - `open Gmail`
-  - `open Spotify`
-  - `open Calendar`
-  - `open Drive`
-  - `open GitHub`
-  - `open Teams`
-  - `open Monday`
-  - `go home`
-  - `go back`
-  - `recent apps`
-  - `what's on my screen`
-  - `show notifications`
-  - `navigate to ...`
-  - `set alarm for 7:30 AM`
-- Actual Assistant Mode setting
-- Voice reply toggle
-- Model manager
-- Activity/audit screen
-- Memory screen
-- Permission launchers for notification access, accessibility, and overlays
-- GitHub Actions APK build workflow
+- Notification listener foundation
+- Accessibility screen reading plus semantic tap, scroll, text entry, Home/Back/Recents
+- Bounded 8-step autonomous agent planner/executor
+- Typed tool registry
+- Action-risk permission engine
+- Pending confirmation flow for write/sensitive actions
+- Initial tools for apps, navigation, alarms, notifications, screen control, and memory
+- GitHub Actions debug APK build
 
-## Current boundaries
+## Security model
 
-v0.1 is the architecture foundation, not the finished Level 4 assistant. In particular:
+CASPER owns permissions; the LLM does not. Read-only and low-risk operations can execute automatically. Mutating or sensitive actions require explicit confirmation in the current build. Destructive actions stay confirmation-gated. Financial write actions are disabled by design for now.
 
-- Wake-word detection is not wired yet. Android's normal SpeechRecognizer is not suitable for always-on listening. CASPER will use a dedicated low-power keyword spotter in the next voice phase.
-- Web research and connected accounts are not wired yet.
-- Accessibility control currently supports global navigation and screen-text retrieval. Fine-grained tapping, scrolling, form filling, and app-specific skills come next.
-- A compatible `.litertlm` model must be imported manually in Settings.
-- Automatic semantic memory and embeddings are not implemented yet.
-- Cross-device sync/node control is not implemented yet.
+## Next
 
-## Build
+The next layer is presence + research: dedicated low-power `Casper` / `Hey Casper` keyword spotting, floating core overlay, a real web-search/research gateway, citations, and then Google OAuth/connectors.
 
-Current project versions:
-
-- compileSdk/targetSdk: 37
-- Android Gradle Plugin: 9.3.0
-- Gradle: 9.5.0
-- Kotlin: 2.3.21
-- Compose BOM: 2026.06.01
-- LiteRT-LM: 0.16.1
-
-Open the folder in a current Android Studio installation and sync Gradle, or push it to GitHub and use the included Actions workflow to produce `app-debug.apk`.
-
-## First-run setup
-
-1. Install the debug APK.
-2. Open CASPER.
-3. Grant microphone permission.
-4. Open Settings inside CASPER.
-5. Enable Notification Intelligence if desired.
-6. Enable CASPER Device Control accessibility service if desired.
-7. Import a compatible `.litertlm` local model.
-8. Return to CORE and talk to CASPER.
-
-## Security philosophy
-
-CASPER separates reasoning from permissions. Sensitive system capabilities are opt-in Android services, external account credentials will use OAuth, and every action should be auditable. Future destructive or financial actions will sit behind explicit confirmation/allowlists.
+See `docs/ARCHITECTURE.md` and `docs/ROADMAP.md`.
