@@ -24,6 +24,8 @@ class ToolRegistry(private val router: ToolRouter) {
         "notifications.recent" to ActionRisk.READ_ONLY,
         "notifications.digest" to ActionRisk.READ_ONLY,
         "notifications.search" to ActionRisk.READ_ONLY,
+        "notifications.actions" to ActionRisk.READ_ONLY,
+        "notifications.reply" to ActionRisk.SENSITIVE,
         "notifications.dismiss" to ActionRisk.WRITE,
         "memory.search" to ActionRisk.READ_ONLY,
         "memory.remember" to ActionRisk.WRITE,
@@ -77,6 +79,8 @@ android.compose_sms(number,body) - Open the SMS composer with a recipient/body; 
 notifications.recent(limit) - Read recently captured Android notifications with CASPER priority metadata.
 notifications.digest(hours,limit) - Summarize important notifications from a recent time window.
 notifications.search(query,limit) - Search captured notifications by app/title/body.
+notifications.actions(id) - Show only direct-reply actions exposed by a live notification's Android RemoteInput contract.
+notifications.reply(id,text,action) - Send text through a live notification's real direct-reply action. Never fires unrelated notification buttons. Requires explicit confirmation.
 notifications.dismiss(id) - Dismiss one live Android notification by CASPER notification ID. Requires confirmation.
 memory.search(query) - Search CASPER memory text.
 memory.remember(content) - Save a permanent CASPER memory. Requires confirmation.
