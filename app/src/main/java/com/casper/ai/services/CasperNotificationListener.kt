@@ -51,7 +51,7 @@ class CasperNotificationListener : NotificationListenerService() {
             category = notification.category,
             importance = notification.priority,
             priority = classification.priority,
-            isOngoing = notification.flags and Notification.FLAG_ONGOING != 0,
+            isOngoing = notification.flags and Notification.FLAG_ONGOING_EVENT != 0,
             appLabel = appLabel,
         )
         if (classification.priority == "urgent") {
