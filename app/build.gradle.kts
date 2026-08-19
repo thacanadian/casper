@@ -71,4 +71,6 @@ dependencies {
 
     // Web research reader. Search providers remain swappable behind CASPER's research client.
     implementation("org.jsoup:jsoup:1.23.1")
+
+    testImplementation("junit:junit:4.13.2")
 }
