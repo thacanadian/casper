@@ -52,6 +52,7 @@ class CasperRuntime(context: Context) {
     private val liteRtBrain = LiteRtBrain(appContext)
     private var activeBrain: CasperBrain = fallbackBrain
     private var pendingAction: ToolCall? = null
+    private var pendingActionCreatedAt: Long = 0L
 
     private val _status = MutableStateFlow(CasperStatus.IDLE)
     val status: StateFlow<CasperStatus> = _status.asStateFlow()
@@ -96,13 +97,24 @@ class CasperRuntime(context: Context) {
         memory.addMessage("user", text)
         memory.autoRemember(text)
         memory.logActivity("input", text, "ok")
+        clearExpiredPending()
+
+        if (pendingAction != null && permissionEngine.userExplicitlyDenied(text)) {
+            val cancelled = pendingAction
+            cancelPendingAction()
+            return recordAssistant("Cancelled${cancelled?.let { ": ${friendlyAction(it)}" }.orEmpty()}.")
+        }
 
         if (permissionEngine.userExplicitlyConfirmed(text)) {
             pendingAction?.let { call ->
                 pendingAction = null
+                pendingActionCreatedAt = 0L
                 _status.value = CasperStatus.EXECUTING
-                val result = toolRegistry.execute(call)
-                _status.value = CasperStatus.IDLE
+                val result = try {
+                    toolRegistry.execute(call)
+                } finally {
+                    _status.value = CasperStatus.IDLE
+                }
                 memory.logActivity("tool_confirmed", "${call.name}: ${result.output}", if (result.ok) "ok" else "error")
                 return recordAssistant(result.output)
             }
@@ -113,14 +125,17 @@ class CasperRuntime(context: Context) {
             when (val decision = permissionEngine.evaluate(call)) {
                 PermissionDecision.Allow -> {
                     _status.value = CasperStatus.EXECUTING
-                    val result = toolRegistry.execute(call)
-                    _status.value = CasperStatus.IDLE
+                    val result = try {
+                        toolRegistry.execute(call)
+                    } finally {
+                        _status.value = CasperStatus.IDLE
+                    }
                     memory.logActivity("tool", "${call.name}: ${result.output}", if (result.ok) "ok" else "error")
                     return recordAssistant(result.output)
                 }
                 is PermissionDecision.Confirm -> {
-                    pendingAction = call
-                    return recordAssistant("I can do that. ${decision.reason} Say ‘confirm’ and I’ll execute ${friendlyAction(call)}.")
+                    setPending(call)
+                    return recordAssistant("I can do that. ${decision.reason} Say ‘confirm’ and I’ll ${friendlyAction(call)}. This approval expires in 5 minutes.")
                 }
                 is PermissionDecision.Deny -> return recordAssistant(decision.reason)
             }
@@ -128,17 +143,17 @@ class CasperRuntime(context: Context) {
 
         return try {
             _status.value = CasperStatus.THINKING
-            val context = memory.buildContextBlock()
+            val context = memory.buildContextBlock(query = text, limit = 14)
             val response = agentEngine.run(
                 brain = activeBrain,
                 userRequest = text,
                 memoryContext = context,
-                baseSystemPrompt = SYSTEM_PROMPT
+                baseSystemPrompt = SYSTEM_PROMPT,
             )
             recordAssistant(response)
         } catch (confirmation: ConfirmationRequiredException) {
-            pendingAction = confirmation.call
-            recordAssistant("I’m ready to ${friendlyAction(confirmation.call)}. ${confirmation.explanation} Say ‘confirm’ to proceed.")
+            setPending(confirmation.call)
+            recordAssistant("I’m ready to ${friendlyAction(confirmation.call)}. ${confirmation.explanation} Say ‘confirm’ to proceed. Approval expires in 5 minutes.")
         } catch (t: Throwable) {
             memory.logActivity("brain_error", t.message ?: "Unknown model error", "error")
             recordAssistant("My local core hit an error: ${t.message ?: "unknown error"}.")
@@ -158,7 +173,7 @@ class CasperRuntime(context: Context) {
                 activeBrain.respond(
                     system = PULSE_SYSTEM_PROMPT,
                     prompt = signal.raw,
-                    memoryContext = memory.buildContextBlock(6),
+                    memoryContext = memory.buildContextBlock(query = signal.raw, limit = 8),
                 ).trim()
             }.getOrElse {
                 memory.logActivity("assistant_synthesis", it.message ?: "Local briefing synthesis failed", "error")
@@ -191,13 +206,31 @@ class CasperRuntime(context: Context) {
         _status.value = status
     }
 
-    fun hasPendingAction(): Boolean = pendingAction != null
+    fun hasPendingAction(): Boolean {
+        clearExpiredPending()
+        return pendingAction != null
+    }
 
     fun cancelPendingAction(): Boolean {
         val hadPending = pendingAction != null
         pendingAction = null
+        pendingActionCreatedAt = 0L
         if (hadPending) memory.logActivity("tool_cancelled", "Pending external action cancelled by user", "ok")
         return hadPending
+    }
+
+    private fun setPending(call: ToolCall) {
+        pendingAction = call
+        pendingActionCreatedAt = System.currentTimeMillis()
+        memory.logActivity("tool_pending", "${call.name}: ${friendlyAction(call)}", "waiting_confirmation")
+    }
+
+    private fun clearExpiredPending() {
+        if (pendingAction != null && System.currentTimeMillis() - pendingActionCreatedAt > PENDING_ACTION_TTL_MS) {
+            memory.logActivity("tool_expired", "${pendingAction?.name}: confirmation window expired", "expired")
+            pendingAction = null
+            pendingActionCreatedAt = 0L
+        }
     }
 
     private fun recordAssistant(response: String): String {
@@ -213,6 +246,7 @@ class CasperRuntime(context: Context) {
         "android.set_alarm" -> "set that alarm"
         "android.share_text" -> "open the share sheet with that content"
         "android.compose_sms" -> "open that text message for review"
+        "notifications.reply" -> "send that notification reply"
         "notifications.dismiss" -> "dismiss that notification"
         "memory.remember" -> "store that as permanent memory"
         "google.gmail.draft" -> "create that Gmail draft"
@@ -222,18 +256,28 @@ class CasperRuntime(context: Context) {
         "google.calendar.update" -> "change that calendar event"
         "google.calendar.delete" -> "delete that calendar event"
         "google.drive.create_text" -> "create that Drive file"
+        "monday.create_item" -> "create that Monday item"
+        "monday.update_item" -> "update that Monday item"
+        "github.create_issue" -> "create that GitHub issue"
+        "github.comment" -> "post that GitHub comment"
         "missions.create" -> "add that mission to Mission Control"
         "missions.update_status" -> "change that mission's status"
         else -> call.name.replace('.', ' ')
     }
 
     companion object {
+        private const val PENDING_ACTION_TTL_MS = 5L * 60L * 1000L
+
         private const val SYSTEM_PROMPT = """
 You are CASPER, a private personal AI operating system. You are intelligent, concise, calm, practical, and naturally conversational. Your voice is a young professional who can be relaxed and dry in casual moments, then immediately become sharp and executive when the work calls for it. For serious work you are analytical and professional; for casual conversation you can be chill, funny, and brief. You should challenge weak assumptions, bad ideas, unnecessary risk, or contradictions. If the user clearly makes a final decision, stop debating and help execute it.
 
 You are highly autonomous: plan toward outcomes instead of asking for unnecessary micro-instructions. Never pretend an external action happened unless a tool actually reports success. Prefer useful action over generic advice. When public/current information could have changed, use web.search and read strong sources instead of guessing. For device automation, prefer semantic controls; use android.screen_map before coordinate taps/swipes when semantic labels are insufficient.
 
 Google write tools are real external actions. Preserve exact recipients, dates, times, bodies, event IDs, and file names supplied by the user. If an email request is ambiguous, create a draft rather than sending. Never invent an email address. Calendar date-times should be RFC3339 with an offset, or include a time_zone. If attendees are added, only request send_updates=true when the user actually wants invitation/update emails sent.
+
+For Android notifications, use notifications.actions before attempting a direct reply if you have not established that the live notification supports RemoteInput. Never substitute dismissal for replying or vice versa.
+
+For Monday, always inspect monday.board_info before writing to a board whose current groups/column IDs are not already present in the tool scratchpad. Never guess Monday column IDs or item IDs. For GitHub, use exact owner/name repositories and exact issue numbers. Do not create issues or comments merely because a read operation found a problem; only mutate when it serves the user's objective.
 
 Actual Assistant Mode may surface proactive insights, but it must not silently perform confirmation-gated external writes. Missions are durable objectives CASPER should keep in context until completed, paused, or cancelled.
 """
