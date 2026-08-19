@@ -12,10 +12,12 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.casper.ai.presence.CasperPresenceService
 import com.casper.ai.ui.CasperApp
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val runtime by lazy { (application as CasperApplication).runtime }
+    private val openBriefingRequest = MutableStateFlow(false)
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -27,6 +29,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        consumeIntent(intent)
 
         val permissions = buildList {
             if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
@@ -39,7 +42,20 @@ class MainActivity : ComponentActivity() {
         if (permissions.isEmpty()) maybeStartPresence() else permissionLauncher.launch(permissions.toTypedArray())
 
         setContent {
-            CasperApp(runtime = runtime)
+            CasperApp(runtime = runtime, openBriefingRequest = openBriefingRequest)
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        consumeIntent(intent)
+    }
+
+    private fun consumeIntent(intent: Intent?) {
+        if (intent?.getBooleanExtra(EXTRA_OPEN_BRIEFING, false) == true) {
+            openBriefingRequest.value = true
+            intent.removeExtra(EXTRA_OPEN_BRIEFING)
         }
     }
 
@@ -53,5 +69,9 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    companion object {
+        const val EXTRA_OPEN_BRIEFING = "com.casper.ai.extra.OPEN_BRIEFING"
     }
 }
