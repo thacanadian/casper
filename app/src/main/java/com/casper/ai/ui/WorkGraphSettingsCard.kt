@@ -151,6 +151,9 @@ fun WorkGraphSettingsCard(runtime: CasperRuntime) {
             }) { Text("CREATE FINE-GRAINED TOKEN") }
         }
     }
+
+    Spacer(Modifier.height(8.dp))
+    SystemDiagnosticsCard(runtime)
 }
 
 private val ColorPurple05 = androidx.compose.ui.graphics.Color(0xFF9C6FFF)
