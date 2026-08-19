@@ -20,6 +20,7 @@ class MainActivity : ComponentActivity() {
     private val runtime by lazy { (application as CasperApplication).runtime }
     private val openBriefingRequest = MutableStateFlow(false)
     private var manualWakeRequested = false
+    private var voicePreviewRequested = false
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -27,6 +28,7 @@ class MainActivity : ComponentActivity() {
         val audioGranted = grants[Manifest.permission.RECORD_AUDIO]
             ?: (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
         if (audioGranted) maybeStartPresence()
+        maybePreviewVoice()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -41,7 +43,12 @@ class MainActivity : ComponentActivity() {
                 add(Manifest.permission.POST_NOTIFICATIONS)
             }
         }
-        if (permissions.isEmpty()) maybeStartPresence() else permissionLauncher.launch(permissions.toTypedArray())
+        if (permissions.isEmpty()) {
+            maybeStartPresence()
+            maybePreviewVoice()
+        } else {
+            permissionLauncher.launch(permissions.toTypedArray())
+        }
 
         setContent {
             CasperApp(runtime = runtime, openBriefingRequest = openBriefingRequest)
@@ -55,6 +62,7 @@ class MainActivity : ComponentActivity() {
         if (manualWakeRequested && ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
             maybeStartPresence()
         }
+        maybePreviewVoice()
     }
 
     private fun consumeIntent(intent: Intent?) {
@@ -66,6 +74,9 @@ class MainActivity : ComponentActivity() {
         if (intent.getBooleanExtra(EXTRA_MANUAL_WAKE, false) || intent.action == ACTION_MANUAL_WAKE) {
             manualWakeRequested = true
             intent.removeExtra(EXTRA_MANUAL_WAKE)
+        }
+        if (intent.action == ACTION_PREVIEW_VOICE) {
+            voicePreviewRequested = true
         }
         val shared = when (intent.action) {
             Intent.ACTION_SEND -> intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
@@ -113,11 +124,19 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun maybePreviewVoice() {
+        if (!voicePreviewRequested) return
+        voicePreviewRequested = false
+        runtime.voice.previewVoice()
+        runtime.memory.logActivity("voice_preview", "Played CASPER Commander voice preview", "ok")
+    }
+
     companion object {
         const val EXTRA_OPEN_BRIEFING = "com.casper.ai.extra.OPEN_BRIEFING"
         const val EXTRA_MANUAL_WAKE = "com.casper.ai.extra.MANUAL_WAKE"
         const val ACTION_MANUAL_WAKE = "com.casper.ai.action.MANUAL_WAKE_ACTIVITY"
         const val ACTION_OPEN_BRIEFING = "com.casper.ai.action.OPEN_BRIEFING_ACTIVITY"
+        const val ACTION_PREVIEW_VOICE = "com.casper.ai.action.PREVIEW_VOICE_ACTIVITY"
         private const val MAX_SHARED_TEXT_CHARS = 24_000
         private const val SHARED_MEMORY_TTL_MS = 14L * 24L * 60L * 60L * 1000L
     }
