@@ -48,8 +48,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import com.casper.ai.core.CasperRuntime
 import com.casper.ai.core.CasperStatus
+import com.casper.ai.presence.CasperPresenceService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -212,6 +214,7 @@ private fun SettingsPage(runtime: CasperRuntime) {
     val scope = rememberCoroutineScope()
     val assistantMode by runtime.preferences.assistantMode.collectAsState(initial = false)
     val speakReplies by runtime.preferences.speakReplies.collectAsState(initial = true)
+    val wakeWordEnabled by runtime.preferences.wakeWordEnabled.collectAsState(initial = true)
     val modelPath by runtime.modelManager.modelPath.collectAsState()
     var modelMessage by remember { mutableStateOf("") }
 
@@ -226,8 +229,19 @@ private fun SettingsPage(runtime: CasperRuntime) {
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         SectionHeader("SYSTEM CONFIG", "High autonomy, explicit permissions, full audit trail.")
+        SettingToggle("CASPER PRESENCE", "Listen locally for ‘Casper’ / ‘Hey Casper’ while enabled.", wakeWordEnabled) { enabled ->
+            scope.launch { runtime.preferences.setWakeWordEnabled(enabled) }
+            val serviceIntent = Intent(context, CasperPresenceService::class.java)
+            if (enabled) {
+                ContextCompat.startForegroundService(context, serviceIntent.setAction(CasperPresenceService.ACTION_START))
+            } else {
+                context.stopService(serviceIntent)
+            }
+        }
         SettingToggle("ACTUAL ASSISTANT MODE", "Allow proactive background intelligence when supported.", assistantMode) { scope.launch { runtime.preferences.setAssistantMode(it) } }
         SettingToggle("SPEAK REPLIES", "Read CASPER responses aloud.", speakReplies) { scope.launch { runtime.preferences.setSpeakReplies(it) } }
+        ResearchSettingsCard(runtime)
+        Spacer(Modifier.height(8.dp))
         HudCard {
             Text("LOCAL INTELLIGENCE", color = CasperCyan, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
             Text(if (modelPath == null) "No .litertlm model installed" else "Model installed: ${runtime.modelManager.modelSizeBytes() / (1024 * 1024)} MB", color = TextPrimary)
@@ -241,7 +255,7 @@ private fun SettingsPage(runtime: CasperRuntime) {
         Spacer(Modifier.height(8.dp))
         PermissionCard("NOTIFICATION INTELLIGENCE", "Lets CASPER capture and summarize incoming notifications.") { context.startActivity(Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")) }
         PermissionCard("DEVICE CONTROL", "Accessibility access enables screen context and semantic controls.") { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
-        PermissionCard("OVERLAY ACCESS", "Reserved for the floating CASPER wake/core interface.") {
+        PermissionCard("OVERLAY ACCESS", "Allows the floating CASPER wake/core interface to appear over other apps.") {
             context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION).apply { data = android.net.Uri.parse("package:${context.packageName}") })
         }
     }

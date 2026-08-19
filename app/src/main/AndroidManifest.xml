@@ -41,6 +41,12 @@
         </activity>
 
         <service
+            android:name=".presence.CasperPresenceService"
+            android:exported="false"
+            android:foregroundServiceType="microphone"
+            android:stopWithTask="false" />
+
+        <service
             android:name=".services.CasperNotificationListener"
             android:label="CASPER Notification Intelligence"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
