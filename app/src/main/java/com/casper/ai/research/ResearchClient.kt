@@ -14,12 +14,14 @@ class ResearchClient(private val secrets: SecretStore) {
         val url: String,
         val snippet: String,
         val age: String? = null,
+        val sourceQuality: String = "standard",
     )
 
     data class PageResult(
         val title: String,
         val url: String,
         val text: String,
+        val sourceQuality: String,
     )
 
     fun hasSearchProvider(): Boolean = secrets.has(SecretStore.BRAVE_SEARCH_KEY)
@@ -77,6 +79,7 @@ class ResearchClient(private val secrets: SecretStore) {
                             url = url,
                             snippet = item.optString("description").trim(),
                             age = item.optString("age").trim().ifBlank { null },
+                            sourceQuality = qualityHint(url),
                         )
                     )
                 }
@@ -102,7 +105,24 @@ class ResearchClient(private val secrets: SecretStore) {
         val title = response.title().trim().ifBlank { finalUrl.host ?: finalUrl.toString() }
         val text = response.body()?.text()?.replace(Regex("\\s+"), " ")?.trim().orEmpty()
         check(text.isNotBlank()) { "The page did not expose readable text." }
-        PageResult(title = title, url = finalUrl.toString(), text = text.take(maxChars.coerceIn(1_000, 30_000)))
+        PageResult(
+            title = title,
+            url = finalUrl.toString(),
+            text = text.take(maxChars.coerceIn(1_000, 30_000)),
+            sourceQuality = qualityHint(finalUrl.toString()),
+        )
+    }
+
+    private fun qualityHint(rawUrl: String): String {
+        val uri = Uri.parse(rawUrl)
+        val host = uri.host?.lowercase().orEmpty()
+        return when {
+            host.endsWith(".gov") || host.endsWith(".mil") -> "primary-government"
+            host.endsWith(".edu") -> "academic"
+            host.startsWith("docs.") || host.contains("developer.") || host.contains("developers.") -> "primary-documentation"
+            uri.scheme.equals("https", true) -> "standard-https"
+            else -> "standard-http"
+        }
     }
 
     private fun validatePublicWebUrl(rawUrl: String): Uri {
