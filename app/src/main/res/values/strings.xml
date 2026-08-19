@@ -7,4 +7,6 @@
     <string name="shortcut_brief_long">Open CASPER briefing</string>
     <string name="shortcut_voice_short">Test CASPER Voice</string>
     <string name="shortcut_voice_long">Preview CASPER Commander voice</string>
+    <string name="shortcut_connections_short">CASPER Connections</string>
+    <string name="shortcut_connections_long">Connect accounts and services to CASPER</string>
 </resources>

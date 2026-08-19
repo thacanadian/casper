@@ -3,6 +3,7 @@ package com.casper.ai
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
@@ -11,14 +12,20 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
+import com.casper.ai.connections.ConnectionConfigStore
+import com.casper.ai.connections.OAuthBrokerManager
 import com.casper.ai.presence.CasperPresenceService
-import com.casper.ai.ui.CasperApp
+import com.casper.ai.security.SecretStore
+import com.casper.ai.ui.CasperAppV07
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     private val runtime by lazy { (application as CasperApplication).runtime }
     private val openBriefingRequest = MutableStateFlow(false)
+    private val openConnectionsRequest = MutableStateFlow(false)
     private var manualWakeRequested = false
     private var voicePreviewRequested = false
 
@@ -51,7 +58,11 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            CasperApp(runtime = runtime, openBriefingRequest = openBriefingRequest)
+            CasperAppV07(
+                runtime = runtime,
+                openBriefingRequest = openBriefingRequest,
+                openConnectionsRequest = openConnectionsRequest,
+            )
         }
     }
 
@@ -67,9 +78,20 @@ class MainActivity : ComponentActivity() {
 
     private fun consumeIntent(intent: Intent?) {
         if (intent == null) return
+
+        intent.data?.takeIf { it.isCasperConnectionCallback() }?.let { callback ->
+            openConnectionsRequest.value = true
+            lifecycleScope.launch { handleConnectionCallback(callback) }
+            intent.data = null
+        }
+
         if (intent.getBooleanExtra(EXTRA_OPEN_BRIEFING, false) || intent.action == ACTION_OPEN_BRIEFING) {
             openBriefingRequest.value = true
             intent.removeExtra(EXTRA_OPEN_BRIEFING)
+        }
+        if (intent.getBooleanExtra(EXTRA_OPEN_CONNECTIONS, false) || intent.action == ACTION_OPEN_CONNECTIONS) {
+            openConnectionsRequest.value = true
+            intent.removeExtra(EXTRA_OPEN_CONNECTIONS)
         }
         if (intent.getBooleanExtra(EXTRA_MANUAL_WAKE, false) || intent.action == ACTION_MANUAL_WAKE) {
             manualWakeRequested = true
@@ -105,6 +127,25 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private suspend fun handleConnectionCallback(uri: Uri) {
+        val secrets = SecretStore(applicationContext)
+        val config = ConnectionConfigStore(applicationContext)
+        val broker = OAuthBrokerManager(applicationContext, config, secrets)
+        val result = withContext(Dispatchers.IO) { broker.handleCallback(uri) }
+        result.fold(
+            onSuccess = { connected ->
+                val message = "${connected.provider.replaceFirstChar { it.uppercase() }} connected${connected.accountLabel.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()}."
+                Toast.makeText(this@MainActivity, message, Toast.LENGTH_LONG).show()
+                runtime.memory.logActivity("oauth_callback", message, "ok")
+            },
+            onFailure = { error ->
+                val message = error.message ?: "Connection authorization failed."
+                Toast.makeText(this@MainActivity, message, Toast.LENGTH_LONG).show()
+                runtime.memory.logActivity("oauth_callback", message, "error")
+            },
+        )
+    }
+
     private fun maybeStartPresence() {
         lifecycleScope.launch {
             if (manualWakeRequested) {
@@ -131,11 +172,16 @@ class MainActivity : ComponentActivity() {
         runtime.memory.logActivity("voice_preview", "Played CASPER Commander voice preview", "ok")
     }
 
+    private fun Uri.isCasperConnectionCallback(): Boolean =
+        scheme.equals("casper", ignoreCase = true) && host.equals("connect", ignoreCase = true) && path == "/complete"
+
     companion object {
         const val EXTRA_OPEN_BRIEFING = "com.casper.ai.extra.OPEN_BRIEFING"
+        const val EXTRA_OPEN_CONNECTIONS = "com.casper.ai.extra.OPEN_CONNECTIONS"
         const val EXTRA_MANUAL_WAKE = "com.casper.ai.extra.MANUAL_WAKE"
         const val ACTION_MANUAL_WAKE = "com.casper.ai.action.MANUAL_WAKE_ACTIVITY"
         const val ACTION_OPEN_BRIEFING = "com.casper.ai.action.OPEN_BRIEFING_ACTIVITY"
+        const val ACTION_OPEN_CONNECTIONS = "com.casper.ai.action.OPEN_CONNECTIONS_ACTIVITY"
         const val ACTION_PREVIEW_VOICE = "com.casper.ai.action.PREVIEW_VOICE_ACTIVITY"
         private const val MAX_SHARED_TEXT_CHARS = 24_000
         private const val SHARED_MEMORY_TTL_MS = 14L * 24L * 60L * 60L * 1000L

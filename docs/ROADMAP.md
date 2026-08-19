@@ -43,18 +43,24 @@
 - **v0.5: Gmail draft/send/reply**
 - **v0.5: Calendar create/update/delete**
 - **v0.5: CASPER-owned Drive text/Markdown/JSON creation using drive.file**
+- **v0.7: Google moved into unified Connections Hub with Connect / upgrade / disconnect UX**
 - remaining: durable server/companion refresh path for proactive Google access when mobile access tokens expire
 - later: granular Docs/Sheets structured editing instead of generic Drive-file operations
 
-## Phase 0.5 — Work Graph 🚧 major v0.5 slice implemented
+## Phase 0.5 — Work Graph + Connections 🚧 major v0.5/v0.7 slices implemented
 - **Monday.com read + confirmation-gated item create/update**
 - **GitHub repos/issues/files/workflows + confirmation-gated issue/comment**
 - encrypted on-device Work Graph tokens
-- Teams
-- Spotify
+- **v0.7 unified Connections Hub with searchable provider cards + connection state**
+- **v0.7 GitHub browser authorization foundation; manual fine-grained PAT retained as advanced fallback**
+- **v0.7 generic secure OAuth relay/handoff protocol for secret-backed providers**
+- **v0.7 Monday / Microsoft 365 / Spotify one-tap connection surfaces prepared for private relay provisioning**
+- Teams tool module
+- Spotify tool module
 - Canva where technically viable
 - personal file/photo index
-- later: connector relay so CASPER can use OAuth/service connections without device-stored personal tokens
+- private CASPER OAuth relay deployment + provider app registrations
+- durable token refresh / account health broker
 
 ## Phase 0.6 — Deep Android Control 🚧 major v0.5/v0.6 slices implemented
 - **grounded accessibility screen map**
@@ -64,13 +70,17 @@
 - **share sheet / dialer / SMS composer**
 - **v0.6 Quick Settings wake entry point**
 - **v0.6 launcher Talk/Briefing shortcuts**
+- **v0.7 launcher Connections shortcut + always-accessible in-app Hub entry**
 - semantic app/screen control retained
 - next: clipboard skills
 - camera and live visual context
 - screenshot/image reasoning
 - app-specific action skills
 
-## Phase 0.7 — Memory 2.0 🚧 started in v0.5
+## Phase 0.7 — Settings + Memory 2.0 🚧
+- **v0.7 accessible Settings Hub: Overview / Assistant / Voice / Device / AI+Web / Advanced**
+- **v0.7 plain-language settings search**
+- **v0.7 larger touch targets, clearer grouping, direct Android permission routes, improved connection diagnostics**
 - **relevance-first local recall using lexical overlap + permanence + recency + explicit-memory weighting**
 - **durable Mission Control**
 - local embedding model

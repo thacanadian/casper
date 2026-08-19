@@ -12,6 +12,17 @@
             android:targetClass="com.casper.ai.MainActivity" />
     </shortcut>
     <shortcut
+        android:shortcutId="casper_connections"
+        android:enabled="true"
+        android:icon="@drawable/ic_casper_mark"
+        android:shortcutShortLabel="@string/shortcut_connections_short"
+        android:shortcutLongLabel="@string/shortcut_connections_long">
+        <intent
+            android:action="com.casper.ai.action.OPEN_CONNECTIONS_ACTIVITY"
+            android:targetPackage="com.casper.ai"
+            android:targetClass="com.casper.ai.MainActivity" />
+    </shortcut>
+    <shortcut
         android:shortcutId="casper_briefing"
         android:enabled="true"
         android:icon="@drawable/ic_casper_mark"
