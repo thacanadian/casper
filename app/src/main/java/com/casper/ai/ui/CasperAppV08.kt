@@ -46,6 +46,7 @@ fun CasperAppV08(
     runtime: CasperRuntime,
     openBriefingRequest: MutableStateFlow<Boolean>,
     openConnectionsRequest: MutableStateFlow<Boolean>,
+    openMindRequest: MutableStateFlow<Boolean>,
 ) {
     var hubMode by remember { mutableStateOf<HubModeV08?>(null) }
 
@@ -54,6 +55,14 @@ fun CasperAppV08(
             if (open) {
                 hubMode = HubModeV08.CONNECTIONS
                 openConnectionsRequest.value = false
+            }
+        }
+    }
+    LaunchedEffect(Unit) {
+        openMindRequest.collect { open ->
+            if (open) {
+                hubMode = HubModeV08.MIND
+                openMindRequest.value = false
             }
         }
     }
