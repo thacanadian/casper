@@ -1,5 +1,6 @@
 package com.casper.ai.memory
 
+import com.casper.ai.mind.FactExtractor
 import java.util.Locale
 import kotlin.math.ln
 import kotlin.math.max
@@ -17,6 +18,7 @@ fun MemoryStore.buildRelevantContext(query: String, limit: Int = 14): String {
     val queryTerms = tokenize(query)
     val candidates = recentMemories(260)
         .filterNot { it.category.equals("sensitive", ignoreCase = true) }
+        .filterNot { FactExtractor.looksSensitive(it.content) }
         .distinctBy { normalizeForDedup(it.content) }
 
     val documentFrequency = mutableMapOf<String, Int>()
