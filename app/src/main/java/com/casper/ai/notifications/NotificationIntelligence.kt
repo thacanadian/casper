@@ -64,7 +64,7 @@ object NotificationIntelligence {
             reasons += "keyword:$it"
         }
 
-        if (notification.flags and Notification.FLAG_ONGOING != 0) {
+        if (notification.flags and Notification.FLAG_ONGOING_EVENT != 0) {
             score -= 15
             reasons += "ongoing"
         }
