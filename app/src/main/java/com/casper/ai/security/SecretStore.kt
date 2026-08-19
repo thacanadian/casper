@@ -69,6 +69,7 @@ class SecretStore(context: Context) {
     companion object {
         const val BRAVE_SEARCH_KEY = "brave_search_api_key"
         const val HUGGING_FACE_TOKEN = "hugging_face_token"
+        const val GOOGLE_ACCESS_TOKEN = "google_access_token"
         private const val KEYSTORE = "AndroidKeyStore"
         private const val KEY_ALIAS = "casper.local.secret.v1"
         private const val TRANSFORMATION = "AES/GCM/NoPadding"

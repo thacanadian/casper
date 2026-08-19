@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.AlarmClock
+import com.casper.ai.google.GoogleSessionStore
+import com.casper.ai.google.GoogleWorkspaceClient
 import com.casper.ai.memory.MemoryStore
 import com.casper.ai.permissions.ActionRisk
 import com.casper.ai.research.ResearchClient
@@ -13,6 +15,7 @@ import java.util.Locale
 
 class ToolRouter(private val context: Context, private val memory: MemoryStore) {
     private val research = ResearchClient(SecretStore(context))
+    private val google = GoogleWorkspaceClient(GoogleSessionStore(context))
 
     fun parseDirect(raw: String): ToolCall? {
         val text = raw.trim()
@@ -32,6 +35,14 @@ class ToolRouter(private val context: Context, private val memory: MemoryStore) 
                 ToolCall("web.search", mapOf("query" to text.substringAfter("search web for ").trim()), ActionRisk.READ_ONLY)
             lower.startsWith("read https://") || lower.startsWith("read http://") ->
                 ToolCall("web.read", mapOf("url" to text.substringAfter("read ").trim()), ActionRisk.READ_ONLY)
+            lower.startsWith("search gmail for ") ->
+                ToolCall("google.gmail.search", mapOf("query" to text.substringAfter("search gmail for ").trim()), ActionRisk.READ_ONLY)
+            lower == "what's on my calendar" || lower == "what is on my calendar" || lower == "show my calendar" ->
+                ToolCall("google.calendar.upcoming", mapOf("hours" to "168"), ActionRisk.READ_ONLY)
+            lower.startsWith("search drive for ") ->
+                ToolCall("google.drive.search", mapOf("query" to text.substringAfter("search drive for ").trim()), ActionRisk.READ_ONLY)
+            lower.startsWith("find contact ") ->
+                ToolCall("google.contacts.search", mapOf("query" to text.substringAfter("find contact ").trim()), ActionRisk.READ_ONLY)
             lower.startsWith("open ") ->
                 ToolCall("android.open_app", mapOf("name" to text.substringAfter("open ").trim()), ActionRisk.LOW)
             lower.startsWith("navigate to ") ->
@@ -92,6 +103,12 @@ class ToolRouter(private val context: Context, private val memory: MemoryStore) 
         }
         "web.search" -> searchWeb(call.arguments["query"].orEmpty(), call.arguments["count"]?.toIntOrNull() ?: 8)
         "web.read" -> readWebPage(call.arguments["url"].orEmpty())
+        "google.status" -> ToolResult(true, google.connectionStatus())
+        "google.gmail.search" -> fromResult(google.searchGmail(call.arguments["query"].orEmpty(), call.arguments["limit"]?.toIntOrNull() ?: 8))
+        "google.calendar.upcoming" -> fromResult(google.upcomingCalendar(call.arguments["hours"]?.toIntOrNull() ?: 168, call.arguments["limit"]?.toIntOrNull() ?: 20))
+        "google.drive.search" -> fromResult(google.searchDrive(call.arguments["query"].orEmpty(), call.arguments["limit"]?.toIntOrNull() ?: 12))
+        "google.drive.read" -> fromResult(google.readDriveFile(call.arguments["file_id"].orEmpty(), call.arguments["mime_type"].orEmpty()))
+        "google.contacts.search" -> fromResult(google.searchContacts(call.arguments["query"].orEmpty(), call.arguments["limit"]?.toIntOrNull() ?: 20))
         else -> ToolResult(false, "Unknown tool: ${call.name}")
     }
 
@@ -126,6 +143,11 @@ class ToolRouter(private val context: Context, private val memory: MemoryStore) 
             onFailure = { ToolResult(false, it.message ?: "Page read failed.") },
         )
     }
+
+    private fun fromResult(result: Result<String>): ToolResult = result.fold(
+        onSuccess = { ToolResult(true, it) },
+        onFailure = { ToolResult(false, it.message ?: "Google tool failed.") },
+    )
 
     private fun boolAction(success: String, action: () -> Boolean): ToolResult {
         val ok = runCatching(action).getOrDefault(false)
