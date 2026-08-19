@@ -78,7 +78,7 @@ class ResearchClient(private val secrets: SecretStore) {
                             title = item.optString("title").trim().ifBlank { url },
                             url = url,
                             snippet = item.optString("description").trim(),
-                            age = item.optString("age").trim().ifBlank { null },
+                            age = item.optString("age").trim().takeIf { it.isNotBlank() },
                             sourceQuality = qualityHint(url),
                         )
                     )
