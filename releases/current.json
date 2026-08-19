@@ -1,8 +1,8 @@
 {
-  "tag": "v0.6.0",
-  "title": "CASPER v0.6 — Commander Identity + Presence",
-  "versionCode": 6,
-  "versionName": "0.6.0",
+  "tag": "v0.7.0",
+  "title": "CASPER v0.7 — Connections Hub + Accessible Settings",
+  "versionCode": 7,
+  "versionName": "0.7.0",
   "channel": "private-debug",
-  "notes": "docs/V0.6_RELEASE_NOTES.md"
+  "notes": "docs/V0.7_RELEASE_NOTES.md"
 }
