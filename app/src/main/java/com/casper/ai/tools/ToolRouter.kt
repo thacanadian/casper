@@ -6,10 +6,14 @@ import android.net.Uri
 import android.provider.AlarmClock
 import com.casper.ai.memory.MemoryStore
 import com.casper.ai.permissions.ActionRisk
+import com.casper.ai.research.ResearchClient
+import com.casper.ai.security.SecretStore
 import com.casper.ai.services.ScreenContextStore
 import java.util.Locale
 
 class ToolRouter(private val context: Context, private val memory: MemoryStore) {
+    private val research = ResearchClient(SecretStore(context))
+
     fun parseDirect(raw: String): ToolCall? {
         val text = raw.trim()
         val lower = text.lowercase(Locale.US)
@@ -24,6 +28,10 @@ class ToolRouter(private val context: Context, private val memory: MemoryStore) 
                 ToolCall("android.read_screen", risk = ActionRisk.READ_ONLY)
             lower == "show notifications" || lower.contains("recent notifications") ->
                 ToolCall("notifications.recent", mapOf("limit" to "10"), ActionRisk.READ_ONLY)
+            lower.startsWith("search web for ") ->
+                ToolCall("web.search", mapOf("query" to text.substringAfter("search web for ").trim()), ActionRisk.READ_ONLY)
+            lower.startsWith("read https://") || lower.startsWith("read http://") ->
+                ToolCall("web.read", mapOf("url" to text.substringAfter("read ").trim()), ActionRisk.READ_ONLY)
             lower.startsWith("open ") ->
                 ToolCall("android.open_app", mapOf("name" to text.substringAfter("open ").trim()), ActionRisk.LOW)
             lower.startsWith("navigate to ") ->
@@ -82,7 +90,41 @@ class ToolRouter(private val context: Context, private val memory: MemoryStore) 
                 ToolResult(true, "Remembered permanently.")
             }
         }
+        "web.search" -> searchWeb(call.arguments["query"].orEmpty(), call.arguments["count"]?.toIntOrNull() ?: 8)
+        "web.read" -> readWebPage(call.arguments["url"].orEmpty())
         else -> ToolResult(false, "Unknown tool: ${call.name}")
+    }
+
+    private fun searchWeb(query: String, count: Int): ToolResult {
+        val result = research.search(query, count)
+        return result.fold(
+            onSuccess = { hits ->
+                if (hits.isEmpty()) ToolResult(true, "No web results found for: $query")
+                else ToolResult(true, hits.mapIndexed { index, hit ->
+                    buildString {
+                        append("[SOURCE ${index + 1}] ")
+                        appendLine(hit.title)
+                        appendLine("URL: ${hit.url}")
+                        if (!hit.age.isNullOrBlank()) appendLine("Age: ${hit.age}")
+                        if (hit.snippet.isNotBlank()) append("Snippet: ${hit.snippet}")
+                    }.trim()
+                }.joinToString("\n\n"))
+            },
+            onFailure = { ToolResult(false, it.message ?: "Web search failed.") },
+        )
+    }
+
+    private fun readWebPage(url: String): ToolResult {
+        val result = research.readPage(url)
+        return result.fold(
+            onSuccess = { page ->
+                ToolResult(
+                    true,
+                    "SOURCE PAGE\nTitle: ${page.title}\nURL: ${page.url}\n\n${page.text}",
+                )
+            },
+            onFailure = { ToolResult(false, it.message ?: "Page read failed.") },
+        )
     }
 
     private fun boolAction(success: String, action: () -> Boolean): ToolResult {
