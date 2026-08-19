@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -18,7 +19,6 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     private val runtime by lazy { (application as CasperApplication).runtime }
     private val openBriefingRequest = MutableStateFlow(false)
-    private val sharedTextRequest = MutableStateFlow<String?>(null)
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -43,11 +43,7 @@ class MainActivity : ComponentActivity() {
         if (permissions.isEmpty()) maybeStartPresence() else permissionLauncher.launch(permissions.toTypedArray())
 
         setContent {
-            CasperApp(
-                runtime = runtime,
-                openBriefingRequest = openBriefingRequest,
-                sharedTextRequest = sharedTextRequest,
-            )
+            CasperApp(runtime = runtime, openBriefingRequest = openBriefingRequest)
         }
     }
 
@@ -69,8 +65,22 @@ class MainActivity : ComponentActivity() {
             else -> null
         }?.trim()?.takeIf { it.isNotBlank() }
         if (shared != null) {
-            sharedTextRequest.value = shared.take(MAX_SHARED_TEXT_CHARS)
-            runtime.memory.logActivity("android_share_in", "Received ${shared.length.coerceAtMost(MAX_SHARED_TEXT_CHARS)} characters into CASPER", "ok")
+            val clipped = shared.take(MAX_SHARED_TEXT_CHARS)
+            runtime.memory.addMemory(
+                content = "User just shared this with CASPER from Android: $clipped",
+                category = "temporary",
+                source = "android_share",
+                expiresAt = System.currentTimeMillis() + SHARED_MEMORY_TTL_MS,
+            )
+            runtime.memory.addInsight(
+                kind = "android_share",
+                title = "SHARED TO CASPER",
+                body = "Captured from Android. Ask CASPER to summarize, research, compare, save, or act on it. Preview: ${clipped.replace(Regex("\\s+"), " ").take(180)}",
+                priority = "normal",
+                fingerprint = "android-share-${clipped.hashCode()}-${System.currentTimeMillis() / 60_000L}",
+            )
+            runtime.memory.logActivity("android_share_in", "Captured ${clipped.length} characters into local CASPER memory", "ok")
+            Toast.makeText(this, "Shared to CASPER — ask me what to do with it.", Toast.LENGTH_SHORT).show()
             intent.removeExtra(Intent.EXTRA_TEXT)
             intent.removeExtra(Intent.EXTRA_PROCESS_TEXT)
         }
@@ -91,5 +101,6 @@ class MainActivity : ComponentActivity() {
     companion object {
         const val EXTRA_OPEN_BRIEFING = "com.casper.ai.extra.OPEN_BRIEFING"
         private const val MAX_SHARED_TEXT_CHARS = 24_000
+        private const val SHARED_MEMORY_TTL_MS = 14L * 24L * 60L * 60L * 1000L
     }
 }
