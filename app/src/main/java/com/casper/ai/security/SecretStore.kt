@@ -11,7 +11,7 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /**
- * Small Android-Keystore-backed secret vault for API tokens that CASPER must use locally.
+ * Small Android-Keystore-backed secret vault for API/OAuth tokens that CASPER must use locally.
  * Ciphertext lives in private SharedPreferences; the AES key never leaves Android Keystore.
  */
 class SecretStore(context: Context) {
@@ -71,7 +71,13 @@ class SecretStore(context: Context) {
         const val HUGGING_FACE_TOKEN = "hugging_face_token"
         const val GOOGLE_ACCESS_TOKEN = "google_access_token"
         const val MONDAY_API_TOKEN = "monday_api_token"
+        const val MONDAY_REFRESH_TOKEN = "monday_refresh_token"
         const val GITHUB_TOKEN = "github_fine_grained_token"
+        const val GITHUB_REFRESH_TOKEN = "github_refresh_token"
+        const val MICROSOFT_ACCESS_TOKEN = "microsoft_access_token"
+        const val MICROSOFT_REFRESH_TOKEN = "microsoft_refresh_token"
+        const val SPOTIFY_ACCESS_TOKEN = "spotify_access_token"
+        const val SPOTIFY_REFRESH_TOKEN = "spotify_refresh_token"
         private const val KEYSTORE = "AndroidKeyStore"
         private const val KEY_ALIAS = "casper.local.secret.v1"
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
