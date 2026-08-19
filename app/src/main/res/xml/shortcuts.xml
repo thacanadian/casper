@@ -22,4 +22,15 @@
             android:targetPackage="com.casper.ai"
             android:targetClass="com.casper.ai.MainActivity" />
     </shortcut>
+    <shortcut
+        android:shortcutId="casper_voice"
+        android:enabled="true"
+        android:icon="@drawable/ic_casper_mark"
+        android:shortcutShortLabel="@string/shortcut_voice_short"
+        android:shortcutLongLabel="@string/shortcut_voice_long">
+        <intent
+            android:action="com.casper.ai.action.PREVIEW_VOICE_ACTIVITY"
+            android:targetPackage="com.casper.ai"
+            android:targetClass="com.casper.ai.MainActivity" />
+    </shortcut>
 </shortcuts>
