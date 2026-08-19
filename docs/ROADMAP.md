@@ -1,6 +1,6 @@
 # CASPER Level 4 Roadmap
 
-## Phase 0.1 - Native Core
+## Phase 0.1 - Native Core ✅
 - CASPER HUD/core UI
 - local model interface
 - voice in/out
@@ -9,7 +9,7 @@
 - accessibility screen context
 - basic Android command router
 
-## Phase 0.2 - Agent + Permission Foundation (current branch)
+## Phase 0.2 - Agent + Permission Foundation ✅
 - bounded planner/executor loop
 - typed tool registry
 - action-risk model
@@ -17,15 +17,30 @@
 - semantic tap/scroll/type accessibility primitives
 - memory search tool
 
-## Phase 0.3 - Voice Presence + Web
+## Phase 0.3 - Voice Presence + Web (in progress)
+
+### Presence implemented ✅
 - sherpa-onnx keyword spotting for "Hey Casper" / "Casper"
-- low-power foreground wake service
+- microphone foreground wake service
 - floating/overlay CASPER core
+- wake -> acknowledgement -> command -> response -> resume loop
+- explicit Presence on/off control
+- on-demand wake-model install
+
+### Presence still to tune
+- physical-device wake threshold/recall tuning
 - interruption / barge-in
-- web search provider
-- webpage/PDF reader
-- source scoring / citations
+- longer multi-turn voice sessions
+- battery/OEM background behavior diagnostics
+
+### Research next
+- provider-independent web search interface
+- webpage reader
+- PDF/document reader
+- source objects + citations
+- source quality/recency scoring
 - multi-step research jobs
+- optional secure cloud research gateway
 
 ## Phase 0.4 - Google Brainstem
 - Google OAuth
