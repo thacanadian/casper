@@ -59,7 +59,7 @@ class MainActivity : ComponentActivity() {
 
     private fun consumeIntent(intent: Intent?) {
         if (intent == null) return
-        if (intent.getBooleanExtra(EXTRA_OPEN_BRIEFING, false)) {
+        if (intent.getBooleanExtra(EXTRA_OPEN_BRIEFING, false) || intent.action == ACTION_OPEN_BRIEFING) {
             openBriefingRequest.value = true
             intent.removeExtra(EXTRA_OPEN_BRIEFING)
         }
@@ -117,6 +117,7 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_OPEN_BRIEFING = "com.casper.ai.extra.OPEN_BRIEFING"
         const val EXTRA_MANUAL_WAKE = "com.casper.ai.extra.MANUAL_WAKE"
         const val ACTION_MANUAL_WAKE = "com.casper.ai.action.MANUAL_WAKE_ACTIVITY"
+        const val ACTION_OPEN_BRIEFING = "com.casper.ai.action.OPEN_BRIEFING_ACTIVITY"
         private const val MAX_SHARED_TEXT_CHARS = 24_000
         private const val SHARED_MEMORY_TTL_MS = 14L * 24L * 60L * 60L * 1000L
     }
