@@ -17,8 +17,8 @@ class ToolRegistry(private val router: ToolRouter) {
         "notifications.recent" to ActionRisk.READ_ONLY,
         "memory.search" to ActionRisk.READ_ONLY,
         "memory.remember" to ActionRisk.WRITE,
-        "research.search" to ActionRisk.READ_ONLY,
-        "research.read" to ActionRisk.READ_ONLY
+        "web.search" to ActionRisk.READ_ONLY,
+        "web.read" to ActionRisk.READ_ONLY
     )
 
     fun normalize(call: ToolCall): ToolCall? {
@@ -42,7 +42,7 @@ android.set_alarm(time) - Open Android alarm creation for a requested time. Requ
 notifications.recent(limit) - Read recently captured Android notifications.
 memory.search(query) - Search CASPER memory text.
 memory.remember(content) - Save a permanent CASPER memory. Requires confirmation.
-research.search(query,count) - Search the public web. Returns numbered sources with URL, snippet, age, and a heuristic source-quality hint.
-research.read(url,max_chars) - Read a public HTTP/HTTPS webpage after SSRF/private-network checks. Returns citation-ready source text.
+web.search(query,count) - Search the live public web. Use this whenever current or external information could matter. Returns numbered sources with URLs and snippets.
+web.read(url) - Read the readable text of a public HTTP/HTTPS page after private-network safety checks. Use after search to inspect important sources.
 """.trim()
 }
