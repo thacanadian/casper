@@ -11,8 +11,8 @@ android {
         applicationId = "com.casper.ai"
         minSdk = 29
         targetSdk = 37
-        versionCode = 3
-        versionName = "0.3.1"
+        versionCode = 4
+        versionName = "0.4.0"
 
         // CASPER is currently a private build for the user's modern Samsung device.
         // Restricting to arm64 keeps sherpa-onnx's native payload from multiplying across emulator ABIs.
@@ -60,6 +60,9 @@ dependencies {
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.16.1")
+
+    // Google Identity Services authorization for Gmail/Calendar/Drive/Contacts.
+    implementation("com.google.android.gms:play-services-auth:21.6.0")
 
     // Always-on wake-word stack. The model itself is downloaded on demand rather than bundled.
     implementation("com.github.k2-fsa:sherpa-onnx:1.13.4")
