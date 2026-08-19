@@ -18,6 +18,7 @@ import com.casper.ai.memory.recentConversationContext
 import com.casper.ai.memory.smartAutoRemember
 import com.casper.ai.mind.FactExtractor
 import com.casper.ai.mind.MindStore
+import com.casper.ai.mind.buildBroadRecallContext
 import com.casper.ai.model.ModelManager
 import com.casper.ai.permissions.PermissionDecision
 import com.casper.ai.permissions.PermissionEngine
@@ -109,16 +110,10 @@ class CasperRuntime(context: Context) {
             memory.logActivity("memory_privacy", "Skipped automatic memory and redacted credential-like chat from persistent history", "protected")
         } else {
             val smartMemory = memory.smartAutoRemember(text)
-            if (smartMemory.stored) {
-                memory.logActivity("memory_learn", "Stored ${smartMemory.reason} conversational memory", "ok")
-            }
+            if (smartMemory.stored) memory.logActivity("memory_learn", "Stored ${smartMemory.reason} conversational memory", "ok")
             val learned = mind.learnFromUserText(text)
             if (learned.learned > 0 || learned.corrected > 0) {
-                memory.logActivity(
-                    "mind_learn",
-                    "Learned ${learned.learned} current fact(s); corrected ${learned.corrected} outdated fact(s)",
-                    "ok",
-                )
+                memory.logActivity("mind_learn", "Learned ${learned.learned} current fact(s); corrected ${learned.corrected} outdated fact(s)", "ok")
             }
         }
         memory.logActivity("input", if (sensitiveInput) REDACTED_ACTIVITY_RECORD else text, if (sensitiveInput) "protected" else "ok")
@@ -137,11 +132,7 @@ class CasperRuntime(context: Context) {
                 pendingCheckpoint = null
                 pendingActionCreatedAt = 0L
                 _status.value = CasperStatus.EXECUTING
-                val result = try {
-                    toolRegistry.execute(call)
-                } finally {
-                    _status.value = CasperStatus.IDLE
-                }
+                val result = try { toolRegistry.execute(call) } finally { _status.value = CasperStatus.IDLE }
                 memory.logActivity("tool_confirmed", "${call.name}: ${result.output}", if (result.ok) "ok" else "error")
 
                 if (checkpoint == null) return recordAssistant(result.output)
@@ -159,9 +150,7 @@ class CasperRuntime(context: Context) {
                     recordAssistant(response)
                 } catch (confirmation: ConfirmationRequiredException) {
                     setPending(confirmation.call, confirmation.checkpoint)
-                    recordAssistant(
-                        "Done with the approved step: ${result.output}\n\nNext I’m ready to ${friendlyAction(confirmation.call)}. ${confirmation.explanation} Say ‘confirm’ for this next action. The earlier approval does not carry over."
-                    )
+                    recordAssistant("Done with the approved step: ${result.output}\n\nNext I’m ready to ${friendlyAction(confirmation.call)}. ${confirmation.explanation} Say ‘confirm’ for this next action. The earlier approval does not carry over.")
                 } catch (t: Throwable) {
                     memory.logActivity("agent_resume_error", t.message ?: "Unknown resume error", "error")
                     recordAssistant("The approved step completed, but I hit an error while continuing the plan: ${t.message ?: "unknown error"}.")
@@ -176,11 +165,7 @@ class CasperRuntime(context: Context) {
             when (val decision = permissionEngine.evaluate(call)) {
                 PermissionDecision.Allow -> {
                     _status.value = CasperStatus.EXECUTING
-                    val result = try {
-                        toolRegistry.execute(call)
-                    } finally {
-                        _status.value = CasperStatus.IDLE
-                    }
+                    val result = try { toolRegistry.execute(call) } finally { _status.value = CasperStatus.IDLE }
                     memory.logActivity("tool", "${call.name}: ${result.output}", if (result.ok) "ok" else "error")
                     return recordAssistant(result.output)
                 }
@@ -195,12 +180,7 @@ class CasperRuntime(context: Context) {
         return try {
             _status.value = CasperStatus.THINKING
             val context = buildRuntimeContext(text, memoryLimit = 14)
-            val response = agentEngine.run(
-                brain = activeBrain,
-                userRequest = text,
-                memoryContext = context,
-                baseSystemPrompt = SYSTEM_PROMPT,
-            )
+            val response = agentEngine.run(activeBrain, text, context, SYSTEM_PROMPT)
             recordAssistant(response)
         } catch (confirmation: ConfirmationRequiredException) {
             setPending(confirmation.call, confirmation.checkpoint)
@@ -214,18 +194,12 @@ class CasperRuntime(context: Context) {
     }
 
     suspend fun runAssistantPulse(background: Boolean = false): AssistantPulseResult = withContext(Dispatchers.IO) {
-        val signal = assistantPulse.collect()
-            ?: return@withContext AssistantPulseResult(created = false, reason = "No new actionable assistant signals.")
-
+        val signal = assistantPulse.collect() ?: return@withContext AssistantPulseResult(created = false, reason = "No new actionable assistant signals.")
         val summary = if (activeBrain === fallbackBrain) {
             signal.deterministicSummary()
         } else {
             runCatching {
-                activeBrain.respond(
-                    system = PULSE_SYSTEM_PROMPT,
-                    prompt = signal.raw,
-                    memoryContext = buildRuntimeContext(signal.raw, memoryLimit = 8, includeConversation = false),
-                ).trim()
+                activeBrain.respond(PULSE_SYSTEM_PROMPT, signal.raw, buildRuntimeContext(signal.raw, memoryLimit = 8, includeConversation = false)).trim()
             }.getOrElse {
                 memory.logActivity("assistant_synthesis", it.message ?: "Local briefing synthesis failed", "error")
                 signal.deterministicSummary()
@@ -233,29 +207,24 @@ class CasperRuntime(context: Context) {
         }
 
         val id = assistantPulse.storeInsight(signal, summary)
-        if (id < 0L) {
-            return@withContext AssistantPulseResult(created = false, reason = "Assistant signal unchanged; duplicate briefing suppressed.")
-        }
+        if (id < 0L) return@withContext AssistantPulseResult(created = false, reason = "Assistant signal unchanged; duplicate briefing suppressed.")
         val title = when (signal.priority) {
             "urgent" -> "CASPER // URGENT SIGNAL"
             "high" -> "CASPER // HEADS UP"
             else -> "CASPER // BRIEFING"
         }
-        val alertsEnabled = preferences.areUrgentAssistantAlertsEnabled()
         AssistantPulseResult(
             created = true,
             insightId = id,
             title = title,
             body = summary,
             priority = signal.priority,
-            shouldNotify = background && alertsEnabled && signal.priority in setOf("urgent", "high"),
+            shouldNotify = background && preferences.areUrgentAssistantAlertsEnabled() && signal.priority in setOf("urgent", "high"),
             reason = "Stored $title as insight $id.",
         )
     }
 
-    fun setStatus(status: CasperStatus) {
-        _status.value = status
-    }
+    fun setStatus(status: CasperStatus) { _status.value = status }
 
     fun hasPendingAction(): Boolean {
         clearExpiredPending()
@@ -275,11 +244,7 @@ class CasperRuntime(context: Context) {
         pendingAction = call
         pendingCheckpoint = checkpoint
         pendingActionCreatedAt = System.currentTimeMillis()
-        memory.logActivity(
-            "tool_pending",
-            "${call.name}: ${friendlyAction(call)} · resumable=${checkpoint != null}",
-            "waiting_confirmation",
-        )
+        memory.logActivity("tool_pending", "${call.name}: ${friendlyAction(call)} · resumable=${checkpoint != null}", "waiting_confirmation")
     }
 
     private fun clearExpiredPending() {
@@ -293,12 +258,12 @@ class CasperRuntime(context: Context) {
 
     private fun buildRuntimeContext(query: String, memoryLimit: Int, includeConversation: Boolean = true): String {
         val blocks = mutableListOf<String>()
-        memory.buildRelevantContext(query = query, limit = memoryLimit).takeIf(String::isNotBlank)?.let(blocks::add)
-        mind.buildMindContext(query = query, limit = memoryLimit).takeIf(String::isNotBlank)?.let(blocks::add)
+        memory.buildRelevantContext(query, memoryLimit).takeIf(String::isNotBlank)?.let(blocks::add)
+        val broadMind = mind.buildBroadRecallContext(query, limit = maxOf(memoryLimit, 20))
+        if (broadMind.isNotBlank()) broadMind.let(blocks::add)
+        else mind.buildMindContext(query, memoryLimit).takeIf(String::isNotBlank)?.let(blocks::add)
         if (includeConversation) {
-            memory.recentConversationContext(withinHours = 6, limit = 10, excludeExactLastUser = query)
-                .takeIf(String::isNotBlank)
-                ?.let(blocks::add)
+            memory.recentConversationContext(withinHours = 6, limit = 10, excludeExactLastUser = query).takeIf(String::isNotBlank)?.let(blocks::add)
         }
         return blocks.joinToString("\n\n").take(MAX_RUNTIME_CONTEXT_CHARS)
     }
