@@ -240,6 +240,8 @@ private fun SettingsPage(runtime: CasperRuntime) {
         }
         SettingToggle("ACTUAL ASSISTANT MODE", "Allow proactive background intelligence when supported.", assistantMode) { scope.launch { runtime.preferences.setAssistantMode(it) } }
         SettingToggle("SPEAK REPLIES", "Read CASPER responses aloud.", speakReplies) { scope.launch { runtime.preferences.setSpeakReplies(it) } }
+        ResearchSettingsCard(runtime)
+        Spacer(Modifier.height(8.dp))
         HudCard {
             Text("LOCAL INTELLIGENCE", color = CasperCyan, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
             Text(if (modelPath == null) "No .litertlm model installed" else "Model installed: ${runtime.modelManager.modelSizeBytes() / (1024 * 1024)} MB", color = TextPrimary)
