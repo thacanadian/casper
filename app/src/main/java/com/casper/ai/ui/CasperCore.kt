@@ -15,6 +15,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import com.casper.ai.core.CasperStatus
@@ -64,18 +65,16 @@ fun CasperCore(status: CasperStatus, modifier: Modifier = Modifier) {
                 else -> CasperCyan
             }
 
+            // Existing aerospace telemetry remains around the brand mark.
             drawCircle(PanelEdge.copy(alpha = 0.58f), radius = base * 1.43f, center = c, style = Stroke(1.2f))
             drawCircle(ringColor.copy(alpha = 0.17f), radius = base * 1.23f * pulse, center = c, style = Stroke(5f))
-            drawCircle(ringColor.copy(alpha = 0.90f), radius = base, center = c, style = Stroke(2.5f))
-            drawCircle(secondary.copy(alpha = 0.34f), radius = base * 0.72f, center = c, style = Stroke(1.2f))
-            drawCircle(secondary.copy(alpha = 0.90f), radius = base * 0.115f * pulse, center = c)
-            drawCircle(SpaceBlack, radius = base * 0.065f, center = c)
+            drawCircle(ringColor.copy(alpha = 0.76f), radius = base * 1.04f, center = c, style = Stroke(1.4f))
 
             val arcs = listOf(0.16f to 0.18f, 0.41f to 0.10f, 0.66f to 0.15f, 0.87f to 0.07f)
             arcs.forEachIndexed { index, pair ->
                 val start = rotation + pair.first * 360f + index * 11f
                 val sweep = pair.second * 360f
-                val r = base * (1.05f + index * 0.08f)
+                val r = base * (1.08f + index * 0.08f)
                 drawArc(
                     color = if (index == 2) secondary.copy(alpha = 0.80f) else ringColor.copy(alpha = 0.82f),
                     startAngle = start,
@@ -98,6 +97,47 @@ fun CasperCore(status: CasperStatus, modifier: Modifier = Modifier) {
                     strokeWidth = 1.5f,
                 )
             }
+
+            // THE COMMANDER: the selected open-C identity is now the center of the live reactor.
+            val commanderRadius = base * 0.60f
+            val commanderBox = Offset(c.x - commanderRadius, c.y - commanderRadius)
+            val commanderSize = Size(commanderRadius * 2f, commanderRadius * 2f)
+            drawArc(
+                color = CasperPurple.copy(alpha = 0.22f * pulse),
+                startAngle = 43f,
+                sweepAngle = 274f,
+                useCenter = false,
+                topLeft = commanderBox,
+                size = commanderSize,
+                style = Stroke(width = base * 0.20f, cap = StrokeCap.Round),
+            )
+            drawArc(
+                color = TextPrimary.copy(alpha = 0.96f),
+                startAngle = 43f,
+                sweepAngle = 274f,
+                useCenter = false,
+                topLeft = commanderBox,
+                size = commanderSize,
+                style = Stroke(width = base * 0.12f, cap = StrokeCap.Round),
+            )
+
+            val starCenter = Offset(c.x + base * 0.20f, c.y)
+            val long = base * 0.19f * pulse
+            val short = base * 0.073f * pulse
+            val star = Path().apply {
+                moveTo(starCenter.x, starCenter.y - long)
+                lineTo(starCenter.x + short, starCenter.y - short)
+                lineTo(starCenter.x + long, starCenter.y)
+                lineTo(starCenter.x + short, starCenter.y + short)
+                lineTo(starCenter.x, starCenter.y + long)
+                lineTo(starCenter.x - short, starCenter.y + short)
+                lineTo(starCenter.x - long, starCenter.y)
+                lineTo(starCenter.x - short, starCenter.y - short)
+                close()
+            }
+            drawCircle(CasperPurple.copy(alpha = 0.13f), radius = long * 1.65f, center = starCenter)
+            drawPath(star, color = if (status == CasperStatus.LISTENING) CasperCyan else CasperPurple)
+            drawCircle(TextPrimary.copy(alpha = 0.92f), radius = base * 0.025f, center = starCenter)
         }
     }
 }
