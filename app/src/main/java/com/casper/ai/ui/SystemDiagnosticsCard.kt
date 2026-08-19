@@ -19,6 +19,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -40,10 +41,10 @@ import com.casper.ai.services.CasperAccessibilityService
 fun SystemDiagnosticsCard(runtime: CasperRuntime) {
     val context = LocalContext.current
     var refreshCounter by remember { mutableStateOf(0) }
-    @Suppress("UNUSED_VARIABLE") val refresh = refreshCounter
+    val modelPath by runtime.modelManager.modelPath.collectAsState()
 
-    val rows = remember(refreshCounter, runtime.modelManager.modelPath.value) {
-        buildDiagnostics(context, runtime)
+    val rows = remember(refreshCounter, modelPath) {
+        buildDiagnostics(context, runtime, modelPath)
     }
     val ready = rows.count { it.ready }
 
@@ -84,7 +85,7 @@ fun SystemDiagnosticsCard(runtime: CasperRuntime) {
 
 private data class DiagnosticRow(val label: String, val ready: Boolean, val detail: String = "")
 
-private fun buildDiagnostics(context: Context, runtime: CasperRuntime): List<DiagnosticRow> {
+private fun buildDiagnostics(context: Context, runtime: CasperRuntime, modelPath: String?): List<DiagnosticRow> {
     val secrets = SecretStore(context.applicationContext)
     val google = GoogleSessionStore(context.applicationContext)
     val power = context.getSystemService(PowerManager::class.java)
@@ -93,10 +94,11 @@ private fun buildDiagnostics(context: Context, runtime: CasperRuntime): List<Dia
     val mic = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
     val overlay = Settings.canDrawOverlays(context)
     val batteryExempt = power?.isIgnoringBatteryOptimizations(context.packageName) == true
-    val modelPath = runtime.modelManager.modelPath.value
+    val voice = runtime.voice.voiceProfile()
 
     return listOf(
         DiagnosticRow("Microphone", mic, if (mic) "Wake / voice input permitted" else "Grant RECORD_AUDIO"),
+        DiagnosticRow("CASPER Voice", voice != null, voice?.let { "${it.locale} · ${if (it.networkRequired) "network" else "local"} · ${it.voiceName}" } ?: "Android TTS initializing"),
         DiagnosticRow("CASPER Presence overlay", overlay, if (overlay) "Floating conversation HUD permitted" else "Enable Draw over other apps"),
         DiagnosticRow("Device Control", accessibility, if (accessibility) "Screen maps + semantic/gesture controls available" else "Enable CASPER Accessibility Service"),
         DiagnosticRow("Notification Intelligence", notificationAccess, if (notificationAccess) "Capture, digest, dismiss, and supported direct replies available" else "Enable notification access"),
