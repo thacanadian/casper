@@ -40,14 +40,19 @@ fun GoogleConnectionCard(runtime: CasperRuntime) {
     val store = remember { GoogleSessionStore(context.applicationContext) }
     val manager = remember { GoogleAuthorizationManager(store) }
     var session by remember { mutableStateOf(store.session()) }
+    var fullCapability by remember { mutableStateOf(store.hasFullCapability()) }
     var status by remember {
         mutableStateOf(
-            session?.let { current ->
-                current.accountEmail?.let { "Connected as $it" } ?: "Google connected"
-            } ?: "Not connected"
+            session?.let { current -> current.accountEmail?.let { "Connected as $it" } ?: "Google connected" }
+                ?: "Not connected"
         )
     }
     var busy by remember { mutableStateOf(false) }
+
+    fun refreshLocalState() {
+        session = store.session()
+        fullCapability = store.hasFullCapability()
+    }
 
     val resolutionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult()
@@ -64,9 +69,9 @@ fun GoogleConnectionCard(runtime: CasperRuntime) {
         }
         manager.consumeResolution(currentActivity, result.data).fold(
             onSuccess = { connected ->
-                session = store.session()
+                refreshLocalState()
                 status = connected.accountEmail?.let { "Connected as $it" } ?: "Google connected"
-                runtime.memory.logActivity("google_connect", status, "ok")
+                runtime.memory.logActivity("google_connect", "$status · v0.5 full capability=$fullCapability", "ok")
             },
             onFailure = { error ->
                 status = error.message ?: "Google authorization failed."
@@ -89,9 +94,9 @@ fun GoogleConnectionCard(runtime: CasperRuntime) {
             },
             onConnected = { connected ->
                 busy = false
-                session = store.session()
+                refreshLocalState()
                 status = connected.accountEmail?.let { "Connected as $it" } ?: "Google connected"
-                runtime.memory.logActivity("google_connect", status, "ok")
+                runtime.memory.logActivity("google_connect", "$status · v0.5 full capability=$fullCapability", "ok")
             },
             onError = { error ->
                 busy = false
@@ -108,16 +113,24 @@ fun GoogleConnectionCard(runtime: CasperRuntime) {
         shape = RoundedCornerShape(5.dp),
     ) {
         Column(Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("GOOGLE BRAINSTEM", color = CasperCyan, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
+            Text("GOOGLE BRAINSTEM // V0.5", color = CasperCyan, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
             Text(
-                "Read-only v0.4 connection for Gmail, Calendar, Drive/Docs/Sheets, and Contacts. CASPER will request write permissions separately later.",
+                "Gmail, Calendar, Drive/Docs/Sheets, and Contacts. Reads stay automatic. Draft/send/reply, event changes, and CASPER-created Drive files route through CASPER's independent confirmation engine.",
                 color = TextMuted,
                 fontSize = 11.sp,
             )
             Text(status, color = if (session != null) CasperCyanDim else TextMuted, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
+            if (session != null) {
+                Text(
+                    if (fullCapability) "CAPABILITY // FULL V0.5" else "CAPABILITY // UPGRADE REQUIRED · RECONNECT",
+                    color = if (fullCapability) ColorPurple else SignalPink,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 9.sp,
+                )
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(enabled = !busy, onClick = ::connect) {
-                    Text(if (session == null) "CONNECT GOOGLE" else "REFRESH ACCESS")
+                    Text(if (session == null) "CONNECT GOOGLE" else if (fullCapability) "REFRESH ACCESS" else "UPGRADE ACCESS")
                 }
                 if (session != null) {
                     Button(
@@ -135,6 +148,7 @@ fun GoogleConnectionCard(runtime: CasperRuntime) {
                                 onDone = {
                                     busy = false
                                     session = null
+                                    fullCapability = false
                                     status = "Google disconnected."
                                     runtime.memory.logActivity("google_disconnect", "Google access revoked", "ok")
                                 },
@@ -149,7 +163,7 @@ fun GoogleConnectionCard(runtime: CasperRuntime) {
                 }
             }
             Text(
-                "Initial setup requires a Google Cloud Android OAuth client for package com.casper.ai and CASPER's signing SHA-1, plus the Gmail, Calendar, Drive, and People APIs enabled.",
+                "Google authorization makes capabilities available; CASPER's local risk engine still decides whether an agent action can run automatically or needs your confirmation.",
                 color = TextMuted,
                 fontSize = 10.sp,
             )
@@ -165,6 +179,8 @@ fun GoogleConnectionCard(runtime: CasperRuntime) {
         }
     }
 }
+
+private val ColorPurple = androidx.compose.ui.graphics.Color(0xFF9C6FFF)
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
