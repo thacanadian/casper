@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -45,7 +46,7 @@ fun ResearchSettingsCard(runtime: CasperRuntime) {
         border = BorderStroke(1.dp, PanelEdge),
         shape = RoundedCornerShape(5.dp),
     ) {
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        Column(Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
             Column(Modifier.fillMaxWidth()) {
                 Text("WEB RESEARCH", color = CasperCyan, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
                 Text(
@@ -88,25 +89,20 @@ fun ResearchSettingsCard(runtime: CasperRuntime) {
                 }
             }
             Text(status, color = if (configured) CasperCyanDim else TextMuted, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
-            Spacer(Modifier.height(1.dp))
             Text(
                 "Public page reader blocks localhost, LAN/private IPs, link-local and multicast destinations before fetching.",
                 color = TextMuted,
                 fontSize = 10.sp,
-            )
-            Text(
-                "GET BRAVE SEARCH KEY →",
-                color = SignalPink,
-                fontFamily = FontFamily.Monospace,
-                fontSize = 9.sp,
-                modifier = Modifier.fillMaxWidth(),
             )
             Button(onClick = {
                 context.startActivity(
                     Intent(Intent.ACTION_VIEW, Uri.parse("https://brave.com/search/api/"))
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 )
-            }) { Text("OPEN BRAVE") }
+            }) { Text("GET BRAVE SEARCH KEY") }
         }
     }
+
+    Spacer(Modifier.height(8.dp))
+    ModelBootstrapCard(runtime)
 }
