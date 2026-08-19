@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">CASPER</string>
+    <string name="accessibility_description">Allows CASPER to understand the current screen and perform device actions only when you request them.</string>
+</resources>
