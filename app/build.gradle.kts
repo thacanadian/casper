@@ -64,4 +64,7 @@ dependencies {
     // Always-on wake-word stack. The model itself is downloaded on demand rather than bundled.
     implementation("com.github.k2-fsa:sherpa-onnx:1.13.4")
     implementation("org.apache.commons:commons-compress:1.28.0")
+
+    // Web research reader. Search providers remain swappable behind CASPER's research client.
+    implementation("org.jsoup:jsoup:1.23.1")
 }
