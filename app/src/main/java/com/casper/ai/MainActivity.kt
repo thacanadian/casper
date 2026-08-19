@@ -18,6 +18,7 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     private val runtime by lazy { (application as CasperApplication).runtime }
     private val openBriefingRequest = MutableStateFlow(false)
+    private val sharedTextRequest = MutableStateFlow<String?>(null)
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -42,7 +43,11 @@ class MainActivity : ComponentActivity() {
         if (permissions.isEmpty()) maybeStartPresence() else permissionLauncher.launch(permissions.toTypedArray())
 
         setContent {
-            CasperApp(runtime = runtime, openBriefingRequest = openBriefingRequest)
+            CasperApp(
+                runtime = runtime,
+                openBriefingRequest = openBriefingRequest,
+                sharedTextRequest = sharedTextRequest,
+            )
         }
     }
 
@@ -53,9 +58,21 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun consumeIntent(intent: Intent?) {
-        if (intent?.getBooleanExtra(EXTRA_OPEN_BRIEFING, false) == true) {
+        if (intent == null) return
+        if (intent.getBooleanExtra(EXTRA_OPEN_BRIEFING, false)) {
             openBriefingRequest.value = true
             intent.removeExtra(EXTRA_OPEN_BRIEFING)
+        }
+        val shared = when (intent.action) {
+            Intent.ACTION_SEND -> intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
+            Intent.ACTION_PROCESS_TEXT -> intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString()
+            else -> null
+        }?.trim()?.takeIf { it.isNotBlank() }
+        if (shared != null) {
+            sharedTextRequest.value = shared.take(MAX_SHARED_TEXT_CHARS)
+            runtime.memory.logActivity("android_share_in", "Received ${shared.length.coerceAtMost(MAX_SHARED_TEXT_CHARS)} characters into CASPER", "ok")
+            intent.removeExtra(Intent.EXTRA_TEXT)
+            intent.removeExtra(Intent.EXTRA_PROCESS_TEXT)
         }
     }
 
@@ -73,5 +90,6 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_OPEN_BRIEFING = "com.casper.ai.extra.OPEN_BRIEFING"
+        private const val MAX_SHARED_TEXT_CHARS = 24_000
     }
 }
