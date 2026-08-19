@@ -5,6 +5,10 @@ import java.util.Locale
 
 class PermissionEngine {
     fun evaluate(call: ToolCall, explicitlyConfirmed: Boolean = false): PermissionDecision {
+        // Financial writes are a build-level hard stop, not a confirmable preference.
+        if (call.risk == ActionRisk.FINANCIAL) {
+            return PermissionDecision.Deny("Financial write actions are disabled in this build. Read-only finance can be added later.")
+        }
         if (explicitlyConfirmed) return PermissionDecision.Allow
         return when (call.risk) {
             ActionRisk.READ_ONLY, ActionRisk.LOW -> PermissionDecision.Allow
