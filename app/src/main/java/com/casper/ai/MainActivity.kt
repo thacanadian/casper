@@ -9,16 +9,20 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
 import com.casper.ai.presence.CasperPresenceService
 import com.casper.ai.ui.CasperApp
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+    private val runtime by lazy { (application as CasperApplication).runtime }
+
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { grants ->
         val audioGranted = grants[Manifest.permission.RECORD_AUDIO]
             ?: (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
-        if (audioGranted) startPresence()
+        if (audioGranted) maybeStartPresence()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -32,18 +36,22 @@ class MainActivity : ComponentActivity() {
                 add(Manifest.permission.POST_NOTIFICATIONS)
             }
         }
-        if (permissions.isEmpty()) startPresence() else permissionLauncher.launch(permissions.toTypedArray())
+        if (permissions.isEmpty()) maybeStartPresence() else permissionLauncher.launch(permissions.toTypedArray())
 
-        val runtime = (application as CasperApplication).runtime
         setContent {
             CasperApp(runtime = runtime)
         }
     }
 
-    private fun startPresence() {
-        ContextCompat.startForegroundService(
-            this,
-            Intent(this, CasperPresenceService::class.java).setAction(CasperPresenceService.ACTION_START),
-        )
+    private fun maybeStartPresence() {
+        lifecycleScope.launch {
+            if (runtime.preferences.isWakeWordEnabled()) {
+                ContextCompat.startForegroundService(
+                    this@MainActivity,
+                    Intent(this@MainActivity, CasperPresenceService::class.java)
+                        .setAction(CasperPresenceService.ACTION_START),
+                )
+            }
+        }
     }
 }
