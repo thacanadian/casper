@@ -12,6 +12,7 @@ import com.casper.ai.assistant.AssistantScheduler
 import com.casper.ai.google.GoogleSessionStore
 import com.casper.ai.google.GoogleWorkspaceClient
 import com.casper.ai.memory.MemoryStore
+import com.casper.ai.memory.buildRelevantContext
 import com.casper.ai.model.ModelManager
 import com.casper.ai.permissions.PermissionDecision
 import com.casper.ai.permissions.PermissionEngine
@@ -143,7 +144,7 @@ class CasperRuntime(context: Context) {
 
         return try {
             _status.value = CasperStatus.THINKING
-            val context = memory.buildContextBlock(query = text, limit = 14)
+            val context = memory.buildRelevantContext(query = text, limit = 14)
             val response = agentEngine.run(
                 brain = activeBrain,
                 userRequest = text,
@@ -173,7 +174,7 @@ class CasperRuntime(context: Context) {
                 activeBrain.respond(
                     system = PULSE_SYSTEM_PROMPT,
                     prompt = signal.raw,
-                    memoryContext = memory.buildContextBlock(query = signal.raw, limit = 8),
+                    memoryContext = memory.buildRelevantContext(query = signal.raw, limit = 8),
                 ).trim()
             }.getOrElse {
                 memory.logActivity("assistant_synthesis", it.message ?: "Local briefing synthesis failed", "error")
