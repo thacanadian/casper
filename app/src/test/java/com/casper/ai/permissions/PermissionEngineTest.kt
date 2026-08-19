@@ -22,9 +22,9 @@ class PermissionEngineTest {
     }
 
     @Test
-    fun financialWritesStayDenied() {
+    fun financialWritesStayDeniedEvenAfterConfirmation() {
         assertTrue(engine.evaluate(ToolCall("money", risk = ActionRisk.FINANCIAL)) is PermissionDecision.Deny)
-        assertTrue(engine.evaluate(ToolCall("money", risk = ActionRisk.FINANCIAL), explicitlyConfirmed = true) is PermissionDecision.Allow)
+        assertTrue(engine.evaluate(ToolCall("money", risk = ActionRisk.FINANCIAL), explicitlyConfirmed = true) is PermissionDecision.Deny)
     }
 
     @Test
