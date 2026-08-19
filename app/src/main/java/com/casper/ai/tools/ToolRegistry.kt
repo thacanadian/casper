@@ -47,6 +47,19 @@ class ToolRegistry(private val router: ToolRouter) {
         "google.drive.read" to ActionRisk.READ_ONLY,
         "google.drive.create_text" to ActionRisk.WRITE,
         "google.contacts.search" to ActionRisk.READ_ONLY,
+        "monday.status" to ActionRisk.READ_ONLY,
+        "monday.boards" to ActionRisk.READ_ONLY,
+        "monday.board_info" to ActionRisk.READ_ONLY,
+        "monday.items" to ActionRisk.READ_ONLY,
+        "monday.create_item" to ActionRisk.WRITE,
+        "monday.update_item" to ActionRisk.WRITE,
+        "github.status" to ActionRisk.READ_ONLY,
+        "github.repos" to ActionRisk.READ_ONLY,
+        "github.issues" to ActionRisk.READ_ONLY,
+        "github.file" to ActionRisk.READ_ONLY,
+        "github.workflows" to ActionRisk.READ_ONLY,
+        "github.create_issue" to ActionRisk.WRITE,
+        "github.comment" to ActionRisk.WRITE,
         "assistant.briefing" to ActionRisk.READ_ONLY,
         "assistant.insights" to ActionRisk.READ_ONLY
     )
@@ -102,6 +115,19 @@ google.drive.search(query,limit) - Search Drive and return file IDs/MIME types.
 google.drive.read(file_id,mime_type) - Read Google Docs, Sheets, or text-like Drive files.
 google.drive.create_text(name,content,mime_type,folder_id) - Create a CASPER-owned text/Markdown/JSON file in Drive using drive.file scope. Requires confirmation.
 google.contacts.search(query,limit) - Search Google Contacts by name, email, phone, company, or title.
+monday.status() - Verify the locally configured Monday token and account.
+monday.boards(limit) - List accessible Monday boards and IDs.
+monday.board_info(board_id,item_limit) - Read board groups, real column IDs/types, and an item sample. Always use before unfamiliar Monday writes.
+monday.items(board_id,limit) - Read Monday items with IDs, groups, and visible column values.
+monday.create_item(board_id,name,group_id,column_values_json) - Create an item. column_values_json must use IDs from monday.board_info. Requires confirmation.
+monday.update_item(board_id,item_id,column_values_json) - Update real Monday column IDs after inspecting board_info. Requires confirmation.
+github.status() - Verify the locally configured GitHub fine-grained token.
+github.repos(limit) - List repositories visible to the configured token.
+github.issues(repository,state,limit) - Read issues for owner/name.
+github.file(repository,path,ref) - Read a repository text file by path/ref.
+github.workflows(repository,limit) - Read recent GitHub Actions runs for owner/name.
+github.create_issue(repository,title,body) - Create an issue in owner/name. Requires confirmation.
+github.comment(repository,number,body) - Comment on an issue or pull request number. Requires confirmation.
 assistant.briefing() - Build an on-demand CASPER briefing from upcoming calendar, unread Gmail, notification priority, missions, and saved insights.
 assistant.insights(limit) - Read CASPER's latest proactive assistant insights.
 """.trim()
