@@ -1,7 +1,6 @@
 package com.casper.ai.ui
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -28,7 +27,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -38,6 +36,7 @@ import androidx.compose.ui.unit.sp
 import com.casper.ai.core.CasperRuntime
 import com.casper.ai.memory.conversationHealth
 import com.casper.ai.memory.recentConversationRows
+import com.casper.ai.mind.FactExtractor
 import java.text.DateFormat
 import java.util.Date
 
@@ -179,24 +178,29 @@ private fun MindFacts(runtime: CasperRuntime, search: String, onChanged: () -> U
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("PRIVATE FACT", color = TextPrimary, fontSize = 11.sp)
-                Text("Encrypt value at rest and exclude it from automatic model context.", color = TextMuted, fontSize = 10.sp)
+                Text("Encrypt personal context at rest and exclude it from automatic model context. Credentials still belong in the Connections secret vault, not Mind.", color = TextMuted, fontSize = 10.sp)
             }
             Switch(checked = privateFact, onCheckedChange = { privateFact = it })
         }
         Button(
             enabled = predicate.isNotBlank() && value.isNotBlank(),
             onClick = {
-                val result = runtime.mind.upsertFact(subject, predicate, value, 1.0, "explicit", privateFact, "User corrected fact from Mind Center")
-                status = if (result.corrected) "Updated current truth and kept the previous value in History." else "Saved as current truth."
-                runtime.memory.logActivity("mind_fact", "$subject.$predicate updated from Mind Center", "ok")
-                predicate = ""
-                value = ""
-                privateFact = false
-                localRefresh++
-                onChanged()
+                if (FactExtractor.looksSensitive(value) || FactExtractor.looksSensitive(predicate)) {
+                    status = "That looks like a credential or financial secret. Use Connections / Advanced instead; CASPER Mind will not store it."
+                    runtime.memory.logActivity("mind_secret_rejected", "Rejected credential-like Mind fact", "protected")
+                } else {
+                    val result = runtime.mind.upsertFact(subject, predicate, value, 1.0, "explicit", privateFact, "User corrected fact from Mind Center")
+                    status = if (result.corrected) "Updated current truth and kept the previous value in History." else "Saved as current truth."
+                    runtime.memory.logActivity("mind_fact", "$subject.$predicate updated from Mind Center", "ok")
+                    predicate = ""
+                    value = ""
+                    privateFact = false
+                    localRefresh++
+                    onChanged()
+                }
             },
         ) { Text("SAVE CURRENT FACT") }
-        if (status.isNotBlank()) Text(status, color = CasperCyanDim, fontSize = 10.sp)
+        if (status.isNotBlank()) Text(status, color = if (status.startsWith("That looks")) SignalPink else CasperCyanDim, fontSize = 10.sp)
     }
 
     Text("CURRENT FACTS", color = CasperCyanDim, fontFamily = FontFamily.Monospace, fontSize = 9.sp)
