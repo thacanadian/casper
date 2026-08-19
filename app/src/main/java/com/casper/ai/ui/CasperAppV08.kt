@@ -19,6 +19,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,6 +50,7 @@ fun CasperAppV08(
     openMindRequest: MutableStateFlow<Boolean>,
 ) {
     var hubMode by remember { mutableStateOf<HubModeV08?>(null) }
+    val model by runtime.modelLabel.collectAsState()
 
     LaunchedEffect(Unit) {
         openConnectionsRequest.collect { open ->
@@ -71,6 +73,18 @@ fun CasperAppV08(
         CasperApp(runtime = runtime, openBriefingRequest = openBriefingRequest)
 
         if (hubMode == null) {
+            // Covers the legacy shell's old version plate without deleting/rebuilding that UI.
+            Card(
+                modifier = Modifier.align(Alignment.TopEnd).padding(top = 7.dp, end = 10.dp),
+                colors = CardDefaults.cardColors(containerColor = SpaceBlack),
+                shape = RoundedCornerShape(5.dp),
+            ) {
+                Column(Modifier.padding(horizontal = 8.dp, vertical = 5.dp), horizontalAlignment = Alignment.End) {
+                    Text(model.uppercase(), color = CasperCyan, fontSize = 8.sp, fontFamily = FontFamily.Monospace)
+                    Text("V0.8 // MIND NODE", color = CasperPurple, fontSize = 8.sp, fontFamily = FontFamily.Monospace)
+                }
+            }
+
             Card(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
