@@ -27,6 +27,9 @@ class ToolRegistry(private val router: ToolRouter) {
         "notifications.dismiss" to ActionRisk.WRITE,
         "memory.search" to ActionRisk.READ_ONLY,
         "memory.remember" to ActionRisk.WRITE,
+        "missions.create" to ActionRisk.WRITE,
+        "missions.list" to ActionRisk.READ_ONLY,
+        "missions.update_status" to ActionRisk.WRITE,
         "web.search" to ActionRisk.READ_ONLY,
         "web.read" to ActionRisk.READ_ONLY,
         "google.status" to ActionRisk.READ_ONLY,
@@ -77,6 +80,9 @@ notifications.search(query,limit) - Search captured notifications by app/title/b
 notifications.dismiss(id) - Dismiss one live Android notification by CASPER notification ID. Requires confirmation.
 memory.search(query) - Search CASPER memory text.
 memory.remember(content) - Save a permanent CASPER memory. Requires confirmation.
+missions.create(title,objective,priority) - Add a durable objective to CASPER Mission Control. Requires confirmation because it changes persistent state.
+missions.list(status,limit) - List active/paused/completed/cancelled/all missions.
+missions.update_status(id,status,last_result) - Mark a mission active, paused, completed, or cancelled, optionally recording the outcome. Requires confirmation.
 web.search(query,count) - Search the live public web. Use this whenever current or external information could matter. Returns numbered sources with URLs and snippets.
 web.read(url) - Read a public webpage or text-based PDF after redirect and private-network safety checks. PDF text extraction is available on Android 15/API 35+.
 google.status() - Report whether CASPER currently has a usable Google connection.
@@ -92,7 +98,7 @@ google.drive.search(query,limit) - Search Drive and return file IDs/MIME types.
 google.drive.read(file_id,mime_type) - Read Google Docs, Sheets, or text-like Drive files.
 google.drive.create_text(name,content,mime_type,folder_id) - Create a CASPER-owned text/Markdown/JSON file in Drive using drive.file scope. Requires confirmation.
 google.contacts.search(query,limit) - Search Google Contacts by name, email, phone, company, or title.
-assistant.briefing() - Build an on-demand CASPER briefing from upcoming calendar, unread Gmail, notification priority, and saved insights.
+assistant.briefing() - Build an on-demand CASPER briefing from upcoming calendar, unread Gmail, notification priority, missions, and saved insights.
 assistant.insights(limit) - Read CASPER's latest proactive assistant insights.
 """.trim()
 }
