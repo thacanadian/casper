@@ -13,11 +13,14 @@ import com.casper.ai.permissions.ActionRisk
 import com.casper.ai.research.ResearchClient
 import com.casper.ai.security.SecretStore
 import com.casper.ai.services.ScreenContextStore
+import com.casper.ai.workgraph.WorkGraphToolExecutor
 import java.util.Locale
 
 class ToolRouter(private val context: Context, private val memory: MemoryStore) {
-    private val research = ResearchClient(SecretStore(context))
+    private val secrets = SecretStore(context)
+    private val research = ResearchClient(secrets)
     private val google = GoogleWorkspaceClient(GoogleSessionStore(context))
+    private val workGraph = WorkGraphToolExecutor(secrets)
 
     fun parseDirect(raw: String): ToolCall? {
         val text = raw.trim()
@@ -40,6 +43,8 @@ class ToolRouter(private val context: Context, private val memory: MemoryStore) 
             lower == "what's on my calendar" || lower == "what is on my calendar" || lower == "show my calendar" -> ToolCall("google.calendar.upcoming", mapOf("hours" to "168"), ActionRisk.READ_ONLY)
             lower.startsWith("search drive for ") -> ToolCall("google.drive.search", mapOf("query" to text.substringAfter("search drive for ").trim()), ActionRisk.READ_ONLY)
             lower.startsWith("find contact ") -> ToolCall("google.contacts.search", mapOf("query" to text.substringAfter("find contact ").trim()), ActionRisk.READ_ONLY)
+            lower == "show monday boards" || lower == "show my monday boards" -> ToolCall("monday.boards", mapOf("limit" to "25"), ActionRisk.READ_ONLY)
+            lower == "show github repos" || lower == "show my github repos" || lower == "show github repositories" -> ToolCall("github.repos", mapOf("limit" to "30"), ActionRisk.READ_ONLY)
             lower.startsWith("dial ") -> ToolCall("android.dial", mapOf("number" to text.substringAfter("dial ").trim()), ActionRisk.LOW)
             lower.startsWith("open ") -> ToolCall("android.open_app", mapOf("name" to text.substringAfter("open ").trim()), ActionRisk.LOW)
             lower.startsWith("navigate to ") -> ToolCall("android.navigate", mapOf("destination" to text.substringAfter("navigate to ").trim()), ActionRisk.LOW)
@@ -130,7 +135,7 @@ class ToolRouter(private val context: Context, private val memory: MemoryStore) 
         "google.contacts.search" -> fromResult(google.searchContacts(call.arguments["query"].orEmpty(), call.arguments["limit"]?.toIntOrNull() ?: 20))
         "assistant.briefing" -> ToolResult(true, buildBriefing())
         "assistant.insights" -> ToolResult(true, formatInsights(call.arguments["limit"]?.toIntOrNull() ?: 12))
-        else -> ToolResult(false, "Unknown tool: ${call.name}")
+        else -> workGraph.execute(call) ?: ToolResult(false, "Unknown tool: ${call.name}")
     }
 
     private fun recentNotifications(limit: Int): ToolResult {
