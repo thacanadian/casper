@@ -1,4 +1,8 @@
 <resources>
     <string name="app_name">CASPER</string>
     <string name="accessibility_description">Allows CASPER to understand the current screen and perform device actions only when you request them.</string>
+    <string name="shortcut_talk_short">Talk to CASPER</string>
+    <string name="shortcut_talk_long">Wake CASPER and start talking</string>
+    <string name="shortcut_brief_short">CASPER Briefing</string>
+    <string name="shortcut_brief_long">Open CASPER briefing</string>
 </resources>
