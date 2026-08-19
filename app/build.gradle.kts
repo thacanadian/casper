@@ -73,4 +73,7 @@ dependencies {
     implementation("org.jsoup:jsoup:1.23.1")
 
     testImplementation("junit:junit:4.13.2")
+    // Android's org.json classes are framework stubs in local JVM tests. Use the reference
+    // implementation so parser tests exercise the same JSON behavior rather than returning stubs.
+    testImplementation("org.json:json:20260719")
 }
