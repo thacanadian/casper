@@ -53,7 +53,7 @@ class LiteRtBrain(private val context: Context) : CasperBrain {
             }
             val out = StringBuilder()
             conversation.sendMessageAsync(fullPrompt).collect { message ->
-                out.append(message.text)
+                out.append(message.toString())
             }
             out.toString().trim().ifBlank { "I finished processing that, but the local model returned no text." }
         } finally {
