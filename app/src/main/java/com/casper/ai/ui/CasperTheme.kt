@@ -5,19 +5,24 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
-val SpaceBlack = Color(0xFF05090D)
-val PanelBlack = Color(0xFF09131A)
-val PanelEdge = Color(0xFF12313A)
-val CasperCyan = Color(0xFF16E0D0)
-val CasperCyanDim = Color(0xFF0A8A86)
-val SignalPink = Color(0xFFFF4FA3)
+val SpaceBlack = Color(0xFF06060A)
+val PanelBlack = Color(0xFF0D0D14)
+val PanelEdge = Color(0xFF252139)
+val CasperViolet = Color(0xFF8B7CFF)
+val CasperVioletDim = Color(0xFF5D50C7)
+val CasperGlow = Color(0xFFB9AEFF)
+val SignalPink = Color(0xFFFF5A9E)
 val SignalAmber = Color(0xFFFFC857)
-val TextPrimary = Color(0xFFE5FCFA)
-val TextMuted = Color(0xFF6E9298)
+val TextPrimary = Color(0xFFF5F3FF)
+val TextMuted = Color(0xFF9690AA)
+
+// Compatibility aliases while the rest of the UI migrates to the new brand vocabulary.
+val CasperCyan = CasperViolet
+val CasperCyanDim = CasperVioletDim
 
 private val CasperColors = darkColorScheme(
-    primary = CasperCyan,
-    secondary = SignalPink,
+    primary = CasperViolet,
+    secondary = CasperGlow,
     tertiary = SignalAmber,
     background = SpaceBlack,
     surface = PanelBlack,
