@@ -18,22 +18,22 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import com.casper.ai.core.CasperStatus
-import kotlin.math.cos
-import kotlin.math.sin
 
 @Composable
 fun CasperCore(status: CasperStatus, modifier: Modifier = Modifier) {
-    val transition = rememberInfiniteTransition(label = "casper-core")
+    val transition = rememberInfiniteTransition(label = "casper-commander")
     val rotation by transition.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(if (status == CasperStatus.THINKING) 1900 else 8000, easing = FastOutSlowInEasing)),
+        animationSpec = infiniteRepeatable(
+            tween(if (status == CasperStatus.THINKING) 2200 else 9000, easing = FastOutSlowInEasing)
+        ),
         label = "rotation"
     )
     val pulse by transition.animateFloat(
-        initialValue = 0.92f,
-        targetValue = 1.05f,
-        animationSpec = infiniteRepeatable(tween(1500), RepeatMode.Reverse),
+        initialValue = 0.90f,
+        targetValue = 1.08f,
+        animationSpec = infiniteRepeatable(tween(1200), RepeatMode.Reverse),
         label = "pulse"
     )
 
@@ -41,47 +41,60 @@ fun CasperCore(status: CasperStatus, modifier: Modifier = Modifier) {
         Canvas(Modifier.fillMaxSize()) {
             val c = center
             val min = size.minDimension
-            val base = min * 0.34f
-            val ringColor = when (status) {
+            val radius = min * 0.31f
+            val activeColor = when (status) {
                 CasperStatus.ERROR -> SignalPink
                 CasperStatus.EXECUTING -> SignalAmber
-                else -> CasperCyan
+                else -> CasperViolet
             }
+            val energized = status != CasperStatus.IDLE
 
-            drawCircle(PanelEdge.copy(alpha = 0.42f), radius = base * 1.43f, center = c, style = Stroke(1.2f))
-            drawCircle(ringColor.copy(alpha = 0.15f), radius = base * 1.23f * pulse, center = c, style = Stroke(5f))
-            drawCircle(ringColor.copy(alpha = 0.85f), radius = base, center = c, style = Stroke(2.3f))
-            drawCircle(ringColor.copy(alpha = 0.34f), radius = base * 0.72f, center = c, style = Stroke(1.2f))
-            drawCircle(SignalPink.copy(alpha = 0.85f), radius = base * 0.115f * pulse, center = c)
-            drawCircle(SpaceBlack, radius = base * 0.065f, center = c)
+            // Soft status halo. The mark itself stays clean; state is communicated through light and motion.
+            drawCircle(
+                activeColor.copy(alpha = if (energized) 0.12f else 0.045f),
+                radius = radius * 1.48f * if (energized) pulse else 1f,
+                center = c
+            )
 
-            val arcs = listOf(0.16f to 0.18f, 0.41f to 0.10f, 0.66f to 0.15f, 0.87f to 0.07f)
-            arcs.forEachIndexed { index, pair ->
-                val start = rotation + pair.first * 360f + index * 11f
-                val sweep = pair.second * 360f
-                val r = base * (1.05f + index * 0.08f)
+            // The Commander: a deliberately broken C with rounded ends.
+            drawArc(
+                color = TextPrimary.copy(alpha = if (status == CasperStatus.ERROR) 0.78f else 0.96f),
+                startAngle = 42f,
+                sweepAngle = 276f,
+                useCenter = false,
+                topLeft = Offset(c.x - radius, c.y - radius),
+                size = Size(radius * 2f, radius * 2f),
+                style = Stroke(width = radius * 0.31f, cap = StrokeCap.Round)
+            )
+
+            if (status == CasperStatus.THINKING || status == CasperStatus.EXECUTING) {
                 drawArc(
-                    color = if (index == 2) SignalPink.copy(alpha = 0.75f) else ringColor.copy(alpha = 0.8f),
-                    startAngle = start,
-                    sweepAngle = sweep,
+                    color = activeColor.copy(alpha = 0.72f),
+                    startAngle = rotation,
+                    sweepAngle = 56f,
                     useCenter = false,
-                    topLeft = Offset(c.x - r, c.y - r),
-                    size = Size(r * 2, r * 2),
-                    style = Stroke(width = if (index == 2) 3.2f else 2f, cap = StrokeCap.Round)
+                    topLeft = Offset(c.x - radius * 1.28f, c.y - radius * 1.28f),
+                    size = Size(radius * 2.56f, radius * 2.56f),
+                    style = Stroke(width = radius * 0.035f, cap = StrokeCap.Round)
                 )
             }
 
-            for (i in 0 until 24) {
-                val angle = Math.toRadians((i * 15.0 + rotation * 0.15))
-                val inner = base * 1.34f
-                val outer = inner + if (i % 3 == 0) 11f else 6f
-                drawLine(
-                    color = ringColor.copy(alpha = if (i % 3 == 0) 0.75f else 0.28f),
-                    start = Offset(c.x + cos(angle).toFloat() * inner, c.y + sin(angle).toFloat() * inner),
-                    end = Offset(c.x + cos(angle).toFloat() * outer, c.y + sin(angle).toFloat() * outer),
-                    strokeWidth = 1.5f
-                )
+            // Four-point star: Casper's awake/active indicator.
+            val starRadius = radius * 0.29f * if (energized) pulse else 0.92f
+            val inner = starRadius * 0.23f
+            val points = androidx.compose.ui.graphics.Path().apply {
+                moveTo(c.x, c.y - starRadius)
+                lineTo(c.x + inner, c.y - inner)
+                lineTo(c.x + starRadius, c.y)
+                lineTo(c.x + inner, c.y + inner)
+                lineTo(c.x, c.y + starRadius)
+                lineTo(c.x - inner, c.y + inner)
+                lineTo(c.x - starRadius, c.y)
+                lineTo(c.x - inner, c.y - inner)
+                close()
             }
+            drawPath(points, activeColor.copy(alpha = if (energized) 1f else 0.78f))
+            drawCircle(activeColor.copy(alpha = if (energized) 0.16f else 0.07f), radius = starRadius * 1.7f, center = c)
         }
     }
 }
