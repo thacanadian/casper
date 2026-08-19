@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import com.casper.ai.connections.ConnectionConfigStore
 import com.casper.ai.core.CasperRuntime
 import com.casper.ai.google.GoogleSessionStore
 import com.casper.ai.presence.WakeWordModelManager
@@ -52,9 +53,9 @@ fun SystemDiagnosticsCard(runtime: CasperRuntime) {
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = PanelBlack),
         border = BorderStroke(1.dp, PanelEdge),
-        shape = RoundedCornerShape(5.dp),
+        shape = RoundedCornerShape(11.dp),
     ) {
-        Column(Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("SYSTEM DIAGNOSTICS", color = CasperCyan, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
                 Text("$ready/${rows.size} READY", color = if (ready == rows.size) CasperCyan else PurpleDiagnostic, fontFamily = FontFamily.Monospace, fontSize = 9.sp)
@@ -62,8 +63,8 @@ fun SystemDiagnosticsCard(runtime: CasperRuntime) {
             rows.forEach { row ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Column(Modifier.weight(1f)) {
-                        Text(row.label, color = TextPrimary, fontSize = 11.sp)
-                        if (row.detail.isNotBlank()) Text(row.detail, color = TextMuted, fontSize = 9.sp)
+                        Text(row.label, color = TextPrimary, fontSize = 12.sp)
+                        if (row.detail.isNotBlank()) Text(row.detail, color = TextMuted, fontSize = 10.sp)
                     }
                     Text(if (row.ready) "ONLINE" else "SETUP", color = if (row.ready) CasperCyan else SignalPink, fontFamily = FontFamily.Monospace, fontSize = 8.sp)
                 }
@@ -72,10 +73,10 @@ fun SystemDiagnosticsCard(runtime: CasperRuntime) {
                 Button(onClick = { refreshCounter++ }) { Text("REFRESH") }
                 Button(onClick = {
                     context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                }) { Text("BATTERY SETTINGS") }
+                }) { Text("BATTERY") }
             }
             Text(
-                "CASPER does not request a battery-optimization exemption automatically. Presence and Actual Assistant should be tested with your device's real background behavior before changing power policy.",
+                "Optional account links can stay in SETUP without blocking the rest of CASPER. Use the Connections Hub for account authorization and this panel for troubleshooting.",
                 color = TextMuted,
                 fontSize = 10.sp,
             )
@@ -88,6 +89,7 @@ private data class DiagnosticRow(val label: String, val ready: Boolean, val deta
 private fun buildDiagnostics(context: Context, runtime: CasperRuntime, modelPath: String?): List<DiagnosticRow> {
     val secrets = SecretStore(context.applicationContext)
     val google = GoogleSessionStore(context.applicationContext)
+    val config = ConnectionConfigStore(context.applicationContext)
     val power = context.getSystemService(PowerManager::class.java)
     val notificationAccess = NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
     val accessibility = isAccessibilityEnabled(context)
@@ -97,17 +99,20 @@ private fun buildDiagnostics(context: Context, runtime: CasperRuntime, modelPath
     val voice = runtime.voice.voiceProfile()
 
     return listOf(
-        DiagnosticRow("Microphone", mic, if (mic) "Wake / voice input permitted" else "Grant RECORD_AUDIO"),
+        DiagnosticRow("Microphone", mic, if (mic) "Wake / voice input permitted" else "Grant microphone permission"),
         DiagnosticRow("CASPER Voice", voice != null, voice?.let { "${it.locale} · ${if (it.networkRequired) "network" else "local"} · ${it.voiceName}" } ?: "Android TTS initializing"),
         DiagnosticRow("CASPER Presence overlay", overlay, if (overlay) "Floating conversation HUD permitted" else "Enable Draw over other apps"),
         DiagnosticRow("Device Control", accessibility, if (accessibility) "Screen maps + semantic/gesture controls available" else "Enable CASPER Accessibility Service"),
         DiagnosticRow("Notification Intelligence", notificationAccess, if (notificationAccess) "Capture, digest, dismiss, and supported direct replies available" else "Enable notification access"),
         DiagnosticRow("Wake core", WakeWordModelManager(context.applicationContext).isInstalled(), "Local `Casper` keyword model"),
         DiagnosticRow("Local reasoning core", !modelPath.isNullOrBlank(), if (modelPath.isNullOrBlank()) "Install Lite or Full local brain" else "${runtime.modelManager.modelSizeBytes() / (1024 * 1024)} MB installed"),
-        DiagnosticRow("Google Brainstem v0.5", google.hasFullCapability(), if (google.hasFullCapability()) google.session()?.accountEmail.orEmpty() else if (google.hasReadAccess()) "Reconnect to approve v0.5 write scopes" else "Connect Google"),
-        DiagnosticRow("Monday Work Graph", secrets.has(SecretStore.MONDAY_API_TOKEN), "Encrypted local token"),
-        DiagnosticRow("GitHub Work Graph", secrets.has(SecretStore.GITHUB_TOKEN), "Encrypted fine-grained token"),
-        DiagnosticRow("Battery exemption", batteryExempt, if (batteryExempt) "Android is not optimizing CASPER" else "Not required; test background reliability first"),
+        DiagnosticRow("Google / Gmail", google.hasFullCapability(), if (google.hasFullCapability()) google.session()?.accountEmail.orEmpty() else if (google.hasReadAccess()) "Reconnect to approve current scopes" else "Connect from Connections Hub"),
+        DiagnosticRow("GitHub", secrets.has(SecretStore.GITHUB_TOKEN), if (secrets.has(SecretStore.GITHUB_TOKEN)) "Encrypted OAuth/PAT token available" else if (config.githubClientId.isNotBlank()) "OAuth app ready · tap Connect" else "Provision OAuth Client ID or use advanced PAT"),
+        DiagnosticRow("Monday.com", secrets.has(SecretStore.MONDAY_API_TOKEN), if (secrets.has(SecretStore.MONDAY_API_TOKEN)) "Encrypted connection token available" else "Connect from Connections Hub"),
+        DiagnosticRow("OAuth Relay", config.oauthBrokerBaseUrl.startsWith("https://"), if (config.oauthBrokerBaseUrl.startsWith("https://")) "Broker ready for secret-backed providers" else "Optional · needed for Monday OAuth / Microsoft / Spotify"),
+        DiagnosticRow("Microsoft 365", secrets.has(SecretStore.MICROSOFT_ACCESS_TOKEN), "Optional account link"),
+        DiagnosticRow("Spotify", secrets.has(SecretStore.SPOTIFY_ACCESS_TOKEN), "Optional account link"),
+        DiagnosticRow("Battery exemption", batteryExempt, if (batteryExempt) "Android is not optimizing CASPER" else "Optional · test background reliability first"),
     )
 }
 
