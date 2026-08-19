@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.os.SystemClock
@@ -12,7 +13,6 @@ import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import com.casper.ai.core.CasperStatus
-import kotlin.math.min
 
 class FloatingCoreOverlay(private val context: Context) {
     private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
@@ -80,14 +80,16 @@ class FloatingCoreOverlay(private val context: Context) {
         var onTap: (() -> Unit)? = null
 
         private val density = resources.displayMetrics.density
+        @Suppress("DEPRECATION")
         private val scaled = resources.displayMetrics.scaledDensity
         private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeWidth = density * 1.4f
+            strokeCap = Paint.Cap.ROUND
         }
         private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
         private val title = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(221, 255, 251)
+            color = Color.rgb(241, 236, 255)
             textAlign = Paint.Align.LEFT
             textSize = scaled * 10f
             typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
@@ -123,8 +125,8 @@ class FloatingCoreOverlay(private val context: Context) {
             val accent = when (status) {
                 CasperStatus.ERROR -> Color.rgb(255, 79, 163)
                 CasperStatus.EXECUTING -> Color.rgb(255, 200, 87)
-                CasperStatus.THINKING -> Color.rgb(156, 111, 255)
-                else -> Color.rgb(22, 224, 208)
+                CasperStatus.LISTENING -> Color.rgb(22, 224, 208)
+                else -> Color.rgb(156, 111, 255)
             }
 
             // Dark glass capsule.
@@ -134,24 +136,44 @@ class FloatingCoreOverlay(private val context: Context) {
             ring.strokeWidth = density
             canvas.drawRoundRect(density * 3f, density * 4f, width - density * 3f, height - density * 4f, density * 24f, density * 24f, ring)
 
+            // Outer telemetry rings stay reactive to CASPER state.
             ring.color = Color.argb(80, 22, 224, 208)
             canvas.drawCircle(coreX, cy, radius * 1.30f * pulse, ring)
             ring.color = accent
             ring.strokeWidth = density * 1.8f
             canvas.drawCircle(coreX, cy, radius, ring)
-            ring.strokeWidth = density
-            ring.color = Color.argb(130, Color.red(accent), Color.green(accent), Color.blue(accent))
-            canvas.drawCircle(coreX, cy, radius * 0.70f, ring)
-
             ring.strokeWidth = density * 2.1f
             canvas.drawArc(coreX - radius * 1.16f, cy - radius * 1.16f, coreX + radius * 1.16f, cy + radius * 1.16f, seconds * 360f, 70f, false, ring)
             ring.color = Color.rgb(156, 111, 255)
             canvas.drawArc(coreX - radius * 1.25f, cy - radius * 1.25f, coreX + radius * 1.25f, cy + radius * 1.25f, 180f - seconds * 250f, 36f, false, ring)
 
-            fill.color = Color.rgb(156, 111, 255)
-            canvas.drawCircle(coreX, cy, radius * 0.105f * pulse, fill)
-            fill.color = Color.rgb(4, 9, 16)
-            canvas.drawCircle(coreX, cy, radius * 0.055f, fill)
+            // THE COMMANDER mark: open C + clarity star inside the floating Presence core.
+            ring.color = Color.argb((54 * pulse).toInt().coerceIn(28, 70), 156, 111, 255)
+            ring.strokeWidth = radius * 0.34f
+            canvas.drawArc(coreX - radius * 0.62f, cy - radius * 0.62f, coreX + radius * 0.62f, cy + radius * 0.62f, 43f, 274f, false, ring)
+            ring.color = Color.rgb(241, 236, 255)
+            ring.strokeWidth = radius * 0.19f
+            canvas.drawArc(coreX - radius * 0.62f, cy - radius * 0.62f, coreX + radius * 0.62f, cy + radius * 0.62f, 43f, 274f, false, ring)
+
+            val sx = coreX + radius * 0.21f
+            val sy = cy
+            val long = radius * 0.20f * pulse
+            val short = radius * 0.075f * pulse
+            val star = Path().apply {
+                moveTo(sx, sy - long)
+                lineTo(sx + short, sy - short)
+                lineTo(sx + long, sy)
+                lineTo(sx + short, sy + short)
+                lineTo(sx, sy + long)
+                lineTo(sx - short, sy + short)
+                lineTo(sx - long, sy)
+                lineTo(sx - short, sy - short)
+                close()
+            }
+            fill.color = if (status == CasperStatus.LISTENING) Color.rgb(22, 224, 208) else Color.rgb(156, 111, 255)
+            canvas.drawPath(star, fill)
+            fill.color = Color.rgb(241, 236, 255)
+            canvas.drawCircle(sx, sy, radius * 0.025f, fill)
 
             canvas.drawText("CASPER // ${status.name}", textX, h * 0.31f, title)
             val lines = wrap(message.ifBlank { defaultMessage(status) }, body, width - textX - density * 16f, maxLines = 3)
