@@ -1,11 +1,20 @@
 package com.casper.ai.research
 
+import android.annotation.TargetApi
+import android.graphics.pdf.PdfRenderer
 import android.net.Uri
+import android.os.Build
+import android.os.ParcelFileDescriptor
 import com.casper.ai.security.SecretStore
 import org.json.JSONObject
 import org.jsoup.Jsoup
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.InetAddress
+import java.net.URI
 import java.net.URL
 
 class ResearchClient(private val secrets: SecretStore) {
@@ -22,6 +31,12 @@ class ResearchClient(private val secrets: SecretStore) {
         val url: String,
         val text: String,
         val sourceQuality: String,
+    )
+
+    private data class FetchedResponse(
+        val finalUrl: String,
+        val contentType: String,
+        val bytes: ByteArray,
     )
 
     fun hasSearchProvider(): Boolean = secrets.has(SecretStore.BRAVE_SEARCH_KEY)
@@ -90,28 +105,130 @@ class ResearchClient(private val secrets: SecretStore) {
     }
 
     fun readPage(rawUrl: String, maxChars: Int = 14_000): Result<PageResult> = runCatching {
-        val url = validatePublicWebUrl(rawUrl)
-        val response = Jsoup.connect(url.toString())
-            .userAgent(USER_AGENT)
-            .timeout(18_000)
-            .maxBodySize(3_000_000)
-            .followRedirects(true)
-            .ignoreHttpErrors(false)
-            .get()
+        val safeMax = maxChars.coerceIn(1_000, 30_000)
+        val fetched = fetchPublic(rawUrl, MAX_DOCUMENT_BYTES)
+        val isPdf = fetched.contentType.contains("application/pdf", ignoreCase = true) ||
+            fetched.finalUrl.substringBefore('?').endsWith(".pdf", ignoreCase = true)
 
-        // Re-check the final location after redirects so a public URL cannot bounce CASPER into LAN services.
-        val finalUrl = validatePublicWebUrl(response.location())
-        response.select("script,style,noscript,svg,canvas,nav,footer,header,form").remove()
-        val title = response.title().trim().ifBlank { finalUrl.host ?: finalUrl.toString() }
-        val text = response.body()?.text()?.replace(Regex("\\s+"), " ")?.trim().orEmpty()
+        if (isPdf) {
+            check(Build.VERSION.SDK_INT >= 35) {
+                "PDF text extraction requires Android 15/API 35 or newer in this CASPER build."
+            }
+            readPdf(fetched, safeMax)
+        } else {
+            readHtml(fetched, safeMax)
+        }
+    }
+
+    private fun readHtml(fetched: FetchedResponse, maxChars: Int): PageResult {
+        val document = Jsoup.parse(ByteArrayInputStream(fetched.bytes), null, fetched.finalUrl)
+        document.select("script,style,noscript,svg,canvas,nav,footer,header,form").remove()
+        val uri = Uri.parse(fetched.finalUrl)
+        val title = document.title().trim().ifBlank { uri.host ?: fetched.finalUrl }
+        val text = document.body()?.text()?.replace(Regex("\\s+"), " ")?.trim().orEmpty()
         check(text.isNotBlank()) { "The page did not expose readable text." }
-        PageResult(
+        return PageResult(
             title = title,
-            url = finalUrl.toString(),
-            text = text.take(maxChars.coerceIn(1_000, 30_000)),
-            sourceQuality = qualityHint(finalUrl.toString()),
+            url = fetched.finalUrl,
+            text = text.take(maxChars),
+            sourceQuality = qualityHint(fetched.finalUrl),
         )
     }
+
+    @TargetApi(35)
+    private fun readPdf(fetched: FetchedResponse, maxChars: Int): PageResult {
+        val temp = File.createTempFile("casper-research-", ".pdf")
+        try {
+            temp.writeBytes(fetched.bytes)
+            val descriptor = ParcelFileDescriptor.open(temp, ParcelFileDescriptor.MODE_READ_ONLY)
+            val renderer = PdfRenderer(descriptor)
+            val output = StringBuilder()
+            try {
+                for (pageIndex in 0 until renderer.pageCount) {
+                    if (output.length >= maxChars) break
+                    renderer.openPage(pageIndex).use { page ->
+                        val pageText = page.textContents
+                            .joinToString(" ") { it.text }
+                            .replace(Regex("\\s+"), " ")
+                            .trim()
+                        if (pageText.isNotBlank()) {
+                            if (output.isNotEmpty()) output.append("\n\n")
+                            output.append("[PDF page ${pageIndex + 1}] ")
+                            output.append(pageText)
+                        }
+                    }
+                }
+            } finally {
+                renderer.close()
+            }
+            val text = output.toString().trim()
+            check(text.isNotBlank()) {
+                "The PDF contains no extractable text. Scanned/image-only PDF OCR is not enabled yet."
+            }
+            return PageResult(
+                title = Uri.parse(fetched.finalUrl).lastPathSegment?.ifBlank { "PDF document" } ?: "PDF document",
+                url = fetched.finalUrl,
+                text = text.take(maxChars),
+                sourceQuality = qualityHint(fetched.finalUrl),
+            )
+        } finally {
+            temp.delete()
+        }
+    }
+
+    private fun fetchPublic(rawUrl: String, maxBytes: Int): FetchedResponse {
+        var current = validatePublicWebUrl(rawUrl).toString()
+        repeat(MAX_REDIRECTS + 1) { redirectCount ->
+            val connection = (URL(current).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                instanceFollowRedirects = false
+                connectTimeout = 12_000
+                readTimeout = 20_000
+                setRequestProperty("Accept", "text/html,application/xhtml+xml,application/pdf;q=0.9,*/*;q=0.5")
+                setRequestProperty("Accept-Encoding", "identity")
+                setRequestProperty("User-Agent", USER_AGENT)
+            }
+            try {
+                val status = connection.responseCode
+                if (status in 300..399) {
+                    check(redirectCount < MAX_REDIRECTS) { "Too many redirects." }
+                    val location = connection.getHeaderField("Location")?.trim()
+                        ?: error("Redirect response had no Location header.")
+                    current = resolveRedirect(current, location)
+                    validatePublicWebUrl(current)
+                    return@repeat
+                }
+                check(status in 200..299) { "Page returned HTTP $status." }
+                val declaredLength = connection.contentLengthLong
+                check(declaredLength <= 0L || declaredLength <= maxBytes.toLong()) {
+                    "Document is too large for CASPER research (${declaredLength / 1_000_000.0} MB)."
+                }
+                val contentType = connection.contentType.orEmpty()
+                val body = connection.inputStream.use { readLimited(it, maxBytes) }
+                return FetchedResponse(current, contentType, body)
+            } finally {
+                connection.disconnect()
+            }
+        }
+        error("Too many redirects.")
+    }
+
+    private fun readLimited(input: InputStream, maxBytes: Int): ByteArray {
+        val out = ByteArrayOutputStream(minOf(maxBytes, 64 * 1024))
+        val buffer = ByteArray(16 * 1024)
+        var total = 0
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            total += read
+            check(total <= maxBytes) { "Document exceeded CASPER's ${maxBytes / 1_000_000} MB research limit." }
+            out.write(buffer, 0, read)
+        }
+        return out.toByteArray()
+    }
+
+    private fun resolveRedirect(base: String, location: String): String =
+        URI(base).resolve(location).toString()
 
     private fun qualityHint(rawUrl: String): String {
         val uri = Uri.parse(rawUrl)
@@ -140,6 +257,8 @@ class ResearchClient(private val secrets: SecretStore) {
     }
 
     companion object {
-        private const val USER_AGENT = "CASPER-Android/0.3 (+private personal research assistant)"
+        private const val USER_AGENT = "CASPER-Android/0.4 (+private personal research assistant)"
+        private const val MAX_REDIRECTS = 5
+        private const val MAX_DOCUMENT_BYTES = 15_000_000
     }
 }
