@@ -9,6 +9,7 @@ import java.security.MessageDigest
 class AssistantPulseEngine(
     private val memory: MemoryStore,
     private val google: GoogleWorkspaceClient,
+    private val googleSession: GoogleSessionStore,
 ) {
     data class PulseContext(
         val raw: String,
@@ -41,7 +42,7 @@ class AssistantPulseEngine(
         val urgentCount = importantNotifications.count { it.priority == "urgent" }
         val highCount = importantNotifications.count { it.priority == "high" }
 
-        val googleConnected = GoogleSessionStore.hasUsableSessionFor(memory)
+        val googleConnected = googleSession.hasReadAccess()
         val calendar = if (googleConnected) google.upcomingCalendar(hours = 24, limit = 10).getOrNull() else null
         val unread = if (googleConnected) google.searchGmail("is:unread newer_than:1d", limit = 6).getOrNull() else null
         val hasCalendar = !calendar.isNullOrBlank() && !calendar.startsWith("No calendar", ignoreCase = true)
@@ -56,7 +57,7 @@ class AssistantPulseEngine(
             NotificationIntelligence.digest(importantNotifications, 15)
         }
         val missionBlock = if (missions.isEmpty()) "No active CASPER missions." else missions.joinToString("\n") {
-            "[MISSION ${it.id}] P${it.priority} ${it.title}: ${it.objective}${it.lastResult?.takeIf(String::isNotBlank)?.let { result -> " · last: $result" } ?: ""}"
+            "[MISSION ${it.id}] P${it.priority} ${it.title}: ${it.objective}${it.lastResult?.takeIf { result -> result.isNotBlank() }?.let { result -> " · last: $result" } ?: ""}"
         }
         val raw = buildString {
             appendLine("CASPER PROACTIVE SIGNAL REPORT")
@@ -120,17 +121,4 @@ class AssistantPulseEngine(
     companion object {
         private const val NOTIFICATION_WINDOW_MS = 2L * 60L * 60L * 1000L
     }
-}
-
-/**
- * Tiny helper kept here to avoid exposing tokens. A present session object means CASPER
- * can attempt a read; the Workspace client will invalidate stale access tokens on 401.
- */
-private fun GoogleSessionStore.Companion.hasUsableSessionFor(memory: MemoryStore): Boolean = try {
-    // memory is intentionally accepted so this helper remains side-effect free and can be
-    // evolved into connection health telemetry without exposing credentials.
-    @Suppress("UNUSED_VARIABLE") val keep = memory
-    false
-} catch (_: Throwable) {
-    false
 }
