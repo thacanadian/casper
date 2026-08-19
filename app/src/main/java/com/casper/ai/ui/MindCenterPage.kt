@@ -37,6 +37,7 @@ import com.casper.ai.core.CasperRuntime
 import com.casper.ai.memory.conversationHealth
 import com.casper.ai.memory.recentConversationRows
 import com.casper.ai.mind.FactExtractor
+import com.casper.ai.mind.privateFactMetadata
 import java.text.DateFormat
 import java.util.Date
 
@@ -91,10 +92,10 @@ fun MindCenterPage(runtime: CasperRuntime) {
         }
 
         when (section) {
-            MindSection.NOW -> MindNow(runtime, health.currentFacts, health.privateFacts, conversation.messagesLast24h, search)
-            MindSection.FACTS -> MindFacts(runtime, search) { refresh++ }
-            MindSection.PEOPLE -> MindEntities(runtime, search)
-            MindSection.HISTORY -> MindHistory(runtime, search)
+            MindSection.NOW -> MindNow(runtime, refresh, health.currentFacts, health.privateFacts, conversation.messagesLast24h, search)
+            MindSection.FACTS -> MindFacts(runtime, search, refresh) { refresh++ }
+            MindSection.PEOPLE -> MindEntities(runtime, search, refresh)
+            MindSection.HISTORY -> MindHistory(runtime, search, refresh)
         }
 
         Spacer(Modifier.height(14.dp))
@@ -104,20 +105,21 @@ fun MindCenterPage(runtime: CasperRuntime) {
 @Composable
 private fun MindNow(
     runtime: CasperRuntime,
+    generation: Int,
     factCount: Int,
     privateCount: Int,
     recentMessages: Int,
     search: String,
 ) {
-    val facts = remember(search, factCount) { runtime.mind.search(search, 12, includeSensitive = false) }
-    val missions = remember { runtime.memory.listMissions("active", 8) }
-    val recent = remember(recentMessages) { runtime.memory.recentConversationRows(6, 8) }
+    val facts = remember(search, generation) { runtime.mind.search(search, 12, includeSensitive = false) }
+    val missions = remember(generation) { runtime.memory.listMissions("active", 8) }
+    val recent = remember(recentMessages, generation) { runtime.memory.recentConversationRows(6, 8) }
 
     MindCard {
         Text("MIND STATUS // ONLINE", color = CasperPurple, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
         Text("$factCount current facts · $privateCount encrypted private facts · $recentMessages messages in the last 24h", color = TextPrimary, fontSize = 12.sp)
         Text(
-            "Automatic learning is intentionally conservative. CASPER only promotes high-confidence personal statements into structured facts; ordinary chat still remains in the existing 14-day memory system.",
+            "Automatic learning is intentionally conservative. CASPER only promotes high-confidence personal statements into structured facts; ordinary chat still uses the filtered 14-day memory system.",
             color = TextMuted,
             fontSize = 11.sp,
         )
@@ -156,14 +158,15 @@ private fun MindNow(
 }
 
 @Composable
-private fun MindFacts(runtime: CasperRuntime, search: String, onChanged: () -> Unit) {
+private fun MindFacts(runtime: CasperRuntime, search: String, generation: Int, onChanged: () -> Unit) {
     var subject by remember { mutableStateOf("user") }
     var predicate by remember { mutableStateOf("") }
     var value by remember { mutableStateOf("") }
     var privateFact by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
     var localRefresh by remember { mutableStateOf(0) }
-    val facts = remember(search, localRefresh) { runtime.mind.search(search, 80, includeSensitive = false) }
+    val facts = remember(search, localRefresh, generation) { runtime.mind.search(search, 80, includeSensitive = false) }
+    val privateRows = remember(localRefresh, generation) { runtime.mind.privateFactMetadata(60) }
 
     MindCard {
         Text("ADD / CORRECT A FACT", color = CasperPurple, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
@@ -236,11 +239,40 @@ private fun MindFacts(runtime: CasperRuntime, search: String, onChanged: () -> U
             }
         }
     }
+
+    if (privateRows.isNotEmpty()) {
+        Text("ENCRYPTED PRIVATE FACTS", color = CasperPurple, fontFamily = FontFamily.Monospace, fontSize = 9.sp)
+        MindCard {
+            Text("Values stay redacted here by design. They are encrypted at rest and are not injected into normal model context.", color = TextMuted, fontSize = 10.sp)
+        }
+        privateRows.forEach { fact ->
+            MindCard {
+                Text("${fact.subject}.${fact.predicate}", color = CasperPurple, fontFamily = FontFamily.Monospace, fontSize = 9.sp)
+                Text("•••••••• // ENCRYPTED", color = TextPrimary, fontSize = 12.sp)
+                Text("UPDATED ${DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(fact.updatedAt))}", color = TextMuted, fontSize = 9.sp)
+                Text(
+                    "FORGET PRIVATE FACT",
+                    color = SignalPink,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 9.sp,
+                    modifier = Modifier
+                        .clickable {
+                            runtime.mind.forgetFact(fact.id)
+                            runtime.memory.logActivity("mind_forget_private", "Forgot encrypted ${fact.subject}.${fact.predicate}", "ok")
+                            localRefresh++
+                            onChanged()
+                        }
+                        .padding(vertical = 8.dp)
+                        .semantics { contentDescription = "Forget private ${fact.predicate} fact" },
+                )
+            }
+        }
+    }
 }
 
 @Composable
-private fun MindEntities(runtime: CasperRuntime, search: String) {
-    val entities = remember(search) { runtime.mind.entities(search, 80) }
+private fun MindEntities(runtime: CasperRuntime, search: String, generation: Int) {
+    val entities = remember(search, generation) { runtime.mind.entities(search, 80) }
     Text("PEOPLE + PROJECTS + PLACES + DEVICES", color = CasperCyanDim, fontFamily = FontFamily.Monospace, fontSize = 9.sp)
     if (entities.isEmpty()) {
         MindCard {
@@ -262,9 +294,9 @@ private fun MindEntities(runtime: CasperRuntime, search: String) {
 }
 
 @Composable
-private fun MindHistory(runtime: CasperRuntime, search: String) {
-    val corrections = remember { runtime.mind.recentCorrections(50) }
-    val conversationRows = remember(search) {
+private fun MindHistory(runtime: CasperRuntime, search: String, generation: Int) {
+    val corrections = remember(generation) { runtime.mind.recentCorrections(50) }
+    val conversationRows = remember(search, generation) {
         runtime.memory.recentConversationRows(72, 60).filter { search.isBlank() || it.content.contains(search, ignoreCase = true) }
     }
 
