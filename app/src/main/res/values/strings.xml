@@ -5,4 +5,6 @@
     <string name="shortcut_talk_long">Wake CASPER and start talking</string>
     <string name="shortcut_brief_short">CASPER Briefing</string>
     <string name="shortcut_brief_long">Open CASPER briefing</string>
+    <string name="shortcut_voice_short">Test CASPER Voice</string>
+    <string name="shortcut_voice_long">Preview CASPER Commander voice</string>
 </resources>
