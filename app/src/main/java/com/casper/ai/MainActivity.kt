@@ -19,6 +19,7 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     private val runtime by lazy { (application as CasperApplication).runtime }
     private val openBriefingRequest = MutableStateFlow(false)
+    private var manualWakeRequested = false
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -51,6 +52,9 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         consumeIntent(intent)
+        if (manualWakeRequested && ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            maybeStartPresence()
+        }
     }
 
     private fun consumeIntent(intent: Intent?) {
@@ -58,6 +62,10 @@ class MainActivity : ComponentActivity() {
         if (intent.getBooleanExtra(EXTRA_OPEN_BRIEFING, false)) {
             openBriefingRequest.value = true
             intent.removeExtra(EXTRA_OPEN_BRIEFING)
+        }
+        if (intent.getBooleanExtra(EXTRA_MANUAL_WAKE, false) || intent.action == ACTION_MANUAL_WAKE) {
+            manualWakeRequested = true
+            intent.removeExtra(EXTRA_MANUAL_WAKE)
         }
         val shared = when (intent.action) {
             Intent.ACTION_SEND -> intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
@@ -88,7 +96,14 @@ class MainActivity : ComponentActivity() {
 
     private fun maybeStartPresence() {
         lifecycleScope.launch {
-            if (runtime.preferences.isWakeWordEnabled()) {
+            if (manualWakeRequested) {
+                manualWakeRequested = false
+                ContextCompat.startForegroundService(
+                    this@MainActivity,
+                    Intent(this@MainActivity, CasperPresenceService::class.java)
+                        .setAction(CasperPresenceService.ACTION_MANUAL_WAKE),
+                )
+            } else if (runtime.preferences.isWakeWordEnabled()) {
                 ContextCompat.startForegroundService(
                     this@MainActivity,
                     Intent(this@MainActivity, CasperPresenceService::class.java)
@@ -100,6 +115,8 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_OPEN_BRIEFING = "com.casper.ai.extra.OPEN_BRIEFING"
+        const val EXTRA_MANUAL_WAKE = "com.casper.ai.extra.MANUAL_WAKE"
+        const val ACTION_MANUAL_WAKE = "com.casper.ai.action.MANUAL_WAKE_ACTIVITY"
         private const val MAX_SHARED_TEXT_CHARS = 24_000
         private const val SHARED_MEMORY_TTL_MS = 14L * 24L * 60L * 60L * 1000L
     }
