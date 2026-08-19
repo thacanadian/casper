@@ -16,7 +16,7 @@ import com.casper.ai.connections.ConnectionConfigStore
 import com.casper.ai.connections.OAuthBrokerManager
 import com.casper.ai.presence.CasperPresenceService
 import com.casper.ai.security.SecretStore
-import com.casper.ai.ui.CasperAppV07
+import com.casper.ai.ui.CasperAppV08
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -58,7 +58,7 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            CasperAppV07(
+            CasperAppV08(
                 runtime = runtime,
                 openBriefingRequest = openBriefingRequest,
                 openConnectionsRequest = openConnectionsRequest,
