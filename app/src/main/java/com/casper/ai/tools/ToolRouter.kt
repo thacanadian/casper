@@ -23,56 +23,31 @@ class ToolRouter(private val context: Context, private val memory: MemoryStore) 
         val text = raw.trim()
         val lower = text.lowercase(Locale.US)
         return when {
-            lower == "go home" || lower == "home screen" || lower == "take me home" ->
-                ToolCall("android.home", risk = ActionRisk.LOW)
-            lower == "go back" || lower == "back" ->
-                ToolCall("android.back", risk = ActionRisk.LOW)
-            lower.contains("recent apps") || lower == "recents" ->
-                ToolCall("android.recents", risk = ActionRisk.LOW)
-            lower.contains("what's on my screen") || lower.contains("what is on my screen") || lower == "read my screen" ->
-                ToolCall("android.read_screen", risk = ActionRisk.READ_ONLY)
-            lower == "map my screen" || lower == "screen map" || lower == "map the screen" ->
-                ToolCall("android.screen_map", risk = ActionRisk.READ_ONLY)
-            lower == "show notifications" || lower.contains("recent notifications") ->
-                ToolCall("notifications.recent", mapOf("limit" to "12"), ActionRisk.READ_ONLY)
-            lower == "notification digest" || lower == "summarize notifications" || lower == "what did i miss" ->
-                ToolCall("notifications.digest", mapOf("hours" to "12", "limit" to "25"), ActionRisk.READ_ONLY)
-            lower.startsWith("search notifications for ") ->
-                ToolCall("notifications.search", mapOf("query" to text.substringAfter("search notifications for ").trim()), ActionRisk.READ_ONLY)
-            lower == "brief me" || lower == "give me a briefing" || lower == "show my briefing" || lower == "what needs my attention" ->
-                ToolCall("assistant.briefing", risk = ActionRisk.READ_ONLY)
-            lower == "show missions" || lower == "show my missions" || lower == "mission control" ->
-                ToolCall("missions.list", mapOf("status" to "active"), ActionRisk.READ_ONLY)
-            lower.startsWith("search web for ") ->
-                ToolCall("web.search", mapOf("query" to text.substringAfter("search web for ").trim()), ActionRisk.READ_ONLY)
-            lower.startsWith("read https://") || lower.startsWith("read http://") ->
-                ToolCall("web.read", mapOf("url" to text.substringAfter("read ").trim()), ActionRisk.READ_ONLY)
-            (lower.startsWith("open https://") || lower.startsWith("open http://")) ->
-                ToolCall("android.open_url", mapOf("url" to text.substringAfter("open ").trim()), ActionRisk.LOW)
-            lower.startsWith("search gmail for ") ->
-                ToolCall("google.gmail.search", mapOf("query" to text.substringAfter("search gmail for ").trim()), ActionRisk.READ_ONLY)
-            lower == "what's on my calendar" || lower == "what is on my calendar" || lower == "show my calendar" ->
-                ToolCall("google.calendar.upcoming", mapOf("hours" to "168"), ActionRisk.READ_ONLY)
-            lower.startsWith("search drive for ") ->
-                ToolCall("google.drive.search", mapOf("query" to text.substringAfter("search drive for ").trim()), ActionRisk.READ_ONLY)
-            lower.startsWith("find contact ") ->
-                ToolCall("google.contacts.search", mapOf("query" to text.substringAfter("find contact ").trim()), ActionRisk.READ_ONLY)
-            lower.startsWith("dial ") ->
-                ToolCall("android.dial", mapOf("number" to text.substringAfter("dial ").trim()), ActionRisk.LOW)
-            lower.startsWith("open ") ->
-                ToolCall("android.open_app", mapOf("name" to text.substringAfter("open ").trim()), ActionRisk.LOW)
-            lower.startsWith("navigate to ") ->
-                ToolCall("android.navigate", mapOf("destination" to text.substringAfter("navigate to ").trim()), ActionRisk.LOW)
-            lower.startsWith("set alarm for ") ->
-                ToolCall("android.set_alarm", mapOf("time" to text.substringAfter("set alarm for ").trim()), ActionRisk.WRITE)
-            lower.startsWith("tap ") || lower.startsWith("click ") ->
-                ToolCall("android.tap", mapOf("target" to text.substringAfter(" ").trim()), ActionRisk.WRITE)
-            lower == "scroll down" || lower == "scroll up" ->
-                ToolCall("android.scroll", mapOf("direction" to lower.substringAfter("scroll ")), ActionRisk.LOW)
-            lower.startsWith("type ") ->
-                ToolCall("android.type_text", mapOf("text" to text.substringAfter("type ")), ActionRisk.SENSITIVE)
-            lower.startsWith("remember permanently ") ->
-                ToolCall("memory.remember", mapOf("content" to text.substringAfter("remember permanently ").trim()), ActionRisk.WRITE)
+            lower == "go home" || lower == "home screen" || lower == "take me home" -> ToolCall("android.home", risk = ActionRisk.LOW)
+            lower == "go back" || lower == "back" -> ToolCall("android.back", risk = ActionRisk.LOW)
+            lower.contains("recent apps") || lower == "recents" -> ToolCall("android.recents", risk = ActionRisk.LOW)
+            lower.contains("what's on my screen") || lower.contains("what is on my screen") || lower == "read my screen" -> ToolCall("android.read_screen", risk = ActionRisk.READ_ONLY)
+            lower == "map my screen" || lower == "screen map" || lower == "map the screen" -> ToolCall("android.screen_map", risk = ActionRisk.READ_ONLY)
+            lower == "show notifications" || lower.contains("recent notifications") -> ToolCall("notifications.recent", mapOf("limit" to "12"), ActionRisk.READ_ONLY)
+            lower == "notification digest" || lower == "summarize notifications" || lower == "what did i miss" -> ToolCall("notifications.digest", mapOf("hours" to "12", "limit" to "25"), ActionRisk.READ_ONLY)
+            lower.startsWith("search notifications for ") -> ToolCall("notifications.search", mapOf("query" to text.substringAfter("search notifications for ").trim()), ActionRisk.READ_ONLY)
+            lower == "brief me" || lower == "give me a briefing" || lower == "show my briefing" || lower == "what needs my attention" -> ToolCall("assistant.briefing", risk = ActionRisk.READ_ONLY)
+            lower == "show missions" || lower == "show my missions" || lower == "mission control" -> ToolCall("missions.list", mapOf("status" to "active"), ActionRisk.READ_ONLY)
+            lower.startsWith("search web for ") -> ToolCall("web.search", mapOf("query" to text.substringAfter("search web for ").trim()), ActionRisk.READ_ONLY)
+            lower.startsWith("read https://") || lower.startsWith("read http://") -> ToolCall("web.read", mapOf("url" to text.substringAfter("read ").trim()), ActionRisk.READ_ONLY)
+            lower.startsWith("open https://") || lower.startsWith("open http://") -> ToolCall("android.open_url", mapOf("url" to text.substringAfter("open ").trim()), ActionRisk.LOW)
+            lower.startsWith("search gmail for ") -> ToolCall("google.gmail.search", mapOf("query" to text.substringAfter("search gmail for ").trim()), ActionRisk.READ_ONLY)
+            lower == "what's on my calendar" || lower == "what is on my calendar" || lower == "show my calendar" -> ToolCall("google.calendar.upcoming", mapOf("hours" to "168"), ActionRisk.READ_ONLY)
+            lower.startsWith("search drive for ") -> ToolCall("google.drive.search", mapOf("query" to text.substringAfter("search drive for ").trim()), ActionRisk.READ_ONLY)
+            lower.startsWith("find contact ") -> ToolCall("google.contacts.search", mapOf("query" to text.substringAfter("find contact ").trim()), ActionRisk.READ_ONLY)
+            lower.startsWith("dial ") -> ToolCall("android.dial", mapOf("number" to text.substringAfter("dial ").trim()), ActionRisk.LOW)
+            lower.startsWith("open ") -> ToolCall("android.open_app", mapOf("name" to text.substringAfter("open ").trim()), ActionRisk.LOW)
+            lower.startsWith("navigate to ") -> ToolCall("android.navigate", mapOf("destination" to text.substringAfter("navigate to ").trim()), ActionRisk.LOW)
+            lower.startsWith("set alarm for ") -> ToolCall("android.set_alarm", mapOf("time" to text.substringAfter("set alarm for ").trim()), ActionRisk.WRITE)
+            lower.startsWith("tap ") || lower.startsWith("click ") -> ToolCall("android.tap", mapOf("target" to text.substringAfter(" ").trim()), ActionRisk.WRITE)
+            lower == "scroll down" || lower == "scroll up" -> ToolCall("android.scroll", mapOf("direction" to lower.substringAfter("scroll ")), ActionRisk.LOW)
+            lower.startsWith("type ") -> ToolCall("android.type_text", mapOf("text" to text.substringAfter("type ")), ActionRisk.SENSITIVE)
+            lower.startsWith("remember permanently ") -> ToolCall("memory.remember", mapOf("content" to text.substringAfter("remember permanently ").trim()), ActionRisk.WRITE)
             else -> null
         }
     }
@@ -90,8 +65,7 @@ class ToolRouter(private val context: Context, private val memory: MemoryStore) 
         "android.tap_coordinates" -> {
             val x = call.arguments["x"]?.toIntOrNull()
             val y = call.arguments["y"]?.toIntOrNull()
-            if (x == null || y == null) ToolResult(false, "CASPER needs integer x and y coordinates.")
-            else boolAction("Tap gesture dispatched at ($x,$y).") { ScreenContextStore.service?.tapCoordinates(x, y) == true }
+            if (x == null || y == null) ToolResult(false, "CASPER needs integer x and y coordinates.") else boolAction("Tap gesture dispatched at ($x,$y).") { ScreenContextStore.service?.tapCoordinates(x, y) == true }
         }
         "android.swipe" -> {
             val sx = call.arguments["start_x"]?.toIntOrNull()
@@ -99,8 +73,7 @@ class ToolRouter(private val context: Context, private val memory: MemoryStore) 
             val ex = call.arguments["end_x"]?.toIntOrNull()
             val ey = call.arguments["end_y"]?.toIntOrNull()
             val duration = call.arguments["duration_ms"]?.toLongOrNull() ?: 350L
-            if (listOf(sx, sy, ex, ey).any { it == null }) ToolResult(false, "CASPER needs integer start/end coordinates for a swipe.")
-            else boolAction("Swipe gesture dispatched.") {
+            if (listOf(sx, sy, ex, ey).any { it == null }) ToolResult(false, "CASPER needs integer start/end coordinates for a swipe.") else boolAction("Swipe gesture dispatched.") {
                 ScreenContextStore.service?.swipe(sx!!, sy!!, ex!!, ey!!, duration) == true
             }
         }
@@ -122,6 +95,8 @@ class ToolRouter(private val context: Context, private val memory: MemoryStore) 
         "notifications.recent" -> recentNotifications(call.arguments["limit"]?.toIntOrNull() ?: 12)
         "notifications.digest" -> notificationDigest(call.arguments["hours"]?.toIntOrNull() ?: 12, call.arguments["limit"]?.toIntOrNull() ?: 25)
         "notifications.search" -> searchNotifications(call.arguments["query"].orEmpty(), call.arguments["limit"]?.toIntOrNull() ?: 25)
+        "notifications.actions" -> notificationActions(call.arguments["id"]?.toLongOrNull())
+        "notifications.reply" -> replyNotification(call.arguments["id"]?.toLongOrNull(), call.arguments["text"].orEmpty(), call.arguments["action"])
         "notifications.dismiss" -> dismissNotification(call.arguments["id"]?.toLongOrNull())
         "memory.search" -> {
             val query = call.arguments["query"].orEmpty()
@@ -142,54 +117,16 @@ class ToolRouter(private val context: Context, private val memory: MemoryStore) 
         "web.read" -> readWebPage(call.arguments["url"].orEmpty())
         "google.status" -> ToolResult(true, google.connectionStatus())
         "google.gmail.search" -> fromResult(google.searchGmail(call.arguments["query"].orEmpty(), call.arguments["limit"]?.toIntOrNull() ?: 8))
-        "google.gmail.draft" -> fromResult(google.createGmailDraft(
-            to = call.arguments["to"].orEmpty(),
-            subject = call.arguments["subject"].orEmpty(),
-            body = call.arguments["body"].orEmpty(),
-            cc = call.arguments["cc"].orEmpty(),
-            bcc = call.arguments["bcc"].orEmpty(),
-        ))
-        "google.gmail.send" -> fromResult(google.sendGmail(
-            to = call.arguments["to"].orEmpty(),
-            subject = call.arguments["subject"].orEmpty(),
-            body = call.arguments["body"].orEmpty(),
-            cc = call.arguments["cc"].orEmpty(),
-            bcc = call.arguments["bcc"].orEmpty(),
-        ))
+        "google.gmail.draft" -> fromResult(google.createGmailDraft(to = call.arguments["to"].orEmpty(), subject = call.arguments["subject"].orEmpty(), body = call.arguments["body"].orEmpty(), cc = call.arguments["cc"].orEmpty(), bcc = call.arguments["bcc"].orEmpty()))
+        "google.gmail.send" -> fromResult(google.sendGmail(to = call.arguments["to"].orEmpty(), subject = call.arguments["subject"].orEmpty(), body = call.arguments["body"].orEmpty(), cc = call.arguments["cc"].orEmpty(), bcc = call.arguments["bcc"].orEmpty()))
         "google.gmail.reply" -> fromResult(google.replyGmail(call.arguments["message_id"].orEmpty(), call.arguments["body"].orEmpty()))
         "google.calendar.upcoming" -> fromResult(google.upcomingCalendar(call.arguments["hours"]?.toIntOrNull() ?: 168, call.arguments["limit"]?.toIntOrNull() ?: 20))
-        "google.calendar.create" -> fromResult(google.createCalendarEvent(
-            summary = call.arguments["summary"].orEmpty(),
-            start = call.arguments["start"].orEmpty(),
-            end = call.arguments["end"].orEmpty(),
-            location = call.arguments["location"].orEmpty(),
-            description = call.arguments["description"].orEmpty(),
-            attendees = call.arguments["attendees"].orEmpty(),
-            timeZone = call.arguments["time_zone"].orEmpty(),
-            sendUpdates = call.arguments["send_updates"].asBool(),
-        ))
-        "google.calendar.update" -> fromResult(google.updateCalendarEvent(
-            eventId = call.arguments["event_id"].orEmpty(),
-            summary = call.arguments["summary"].orEmpty(),
-            start = call.arguments["start"].orEmpty(),
-            end = call.arguments["end"].orEmpty(),
-            location = call.arguments["location"],
-            description = call.arguments["description"],
-            timeZone = call.arguments["time_zone"].orEmpty(),
-            sendUpdates = call.arguments["send_updates"].asBool(),
-        ))
-        "google.calendar.delete" -> fromResult(google.deleteCalendarEvent(
-            eventId = call.arguments["event_id"].orEmpty(),
-            sendUpdates = call.arguments["send_updates"].asBool(),
-        ))
+        "google.calendar.create" -> fromResult(google.createCalendarEvent(summary = call.arguments["summary"].orEmpty(), start = call.arguments["start"].orEmpty(), end = call.arguments["end"].orEmpty(), location = call.arguments["location"].orEmpty(), description = call.arguments["description"].orEmpty(), attendees = call.arguments["attendees"].orEmpty(), timeZone = call.arguments["time_zone"].orEmpty(), sendUpdates = call.arguments["send_updates"].asBool()))
+        "google.calendar.update" -> fromResult(google.updateCalendarEvent(eventId = call.arguments["event_id"].orEmpty(), summary = call.arguments["summary"].orEmpty(), start = call.arguments["start"].orEmpty(), end = call.arguments["end"].orEmpty(), location = call.arguments["location"], description = call.arguments["description"], timeZone = call.arguments["time_zone"].orEmpty(), sendUpdates = call.arguments["send_updates"].asBool()))
+        "google.calendar.delete" -> fromResult(google.deleteCalendarEvent(eventId = call.arguments["event_id"].orEmpty(), sendUpdates = call.arguments["send_updates"].asBool()))
         "google.drive.search" -> fromResult(google.searchDrive(call.arguments["query"].orEmpty(), call.arguments["limit"]?.toIntOrNull() ?: 12))
         "google.drive.read" -> fromResult(google.readDriveFile(call.arguments["file_id"].orEmpty(), call.arguments["mime_type"].orEmpty()))
-        "google.drive.create_text" -> fromResult(google.createDriveText(
-            name = call.arguments["name"].orEmpty(),
-            content = call.arguments["content"].orEmpty(),
-            mimeType = call.arguments["mime_type"].orEmpty().ifBlank { "text/plain" },
-            folderId = call.arguments["folder_id"].orEmpty(),
-        ))
+        "google.drive.create_text" -> fromResult(google.createDriveText(name = call.arguments["name"].orEmpty(), content = call.arguments["content"].orEmpty(), mimeType = call.arguments["mime_type"].orEmpty().ifBlank { "text/plain" }, folderId = call.arguments["folder_id"].orEmpty()))
         "google.contacts.search" -> fromResult(google.searchContacts(call.arguments["query"].orEmpty(), call.arguments["limit"]?.toIntOrNull() ?: 20))
         "assistant.briefing" -> ToolResult(true, buildBriefing())
         "assistant.insights" -> ToolResult(true, formatInsights(call.arguments["limit"]?.toIntOrNull() ?: 12))
@@ -198,28 +135,41 @@ class ToolRouter(private val context: Context, private val memory: MemoryStore) 
 
     private fun recentNotifications(limit: Int): ToolResult {
         val items = memory.recentNotifications(limit.coerceIn(1, 60))
-        val output = if (items.isEmpty()) "I haven't captured any active notifications yet." else items.mapIndexed { index, row ->
-            NotificationIntelligence.format(row, index + 1)
-        }.joinToString("\n\n")
+        val output = if (items.isEmpty()) "I haven't captured any active notifications yet." else items.mapIndexed { index, row -> NotificationIntelligence.format(row, index + 1) }.joinToString("\n\n")
         return ToolResult(true, output)
     }
 
     private fun notificationDigest(hours: Int, limit: Int): ToolResult {
         val safeHours = hours.coerceIn(1, 24 * 14)
-        val rows = memory.notificationsSince(
-            System.currentTimeMillis() - safeHours * 60L * 60L * 1000L,
-            limit.coerceIn(1, 100),
-            includeRemoved = true,
-        )
+        val rows = memory.notificationsSince(System.currentTimeMillis() - safeHours * 60L * 60L * 1000L, limit.coerceIn(1, 100), includeRemoved = true)
         return ToolResult(true, NotificationIntelligence.digest(rows, limit))
     }
 
     private fun searchNotifications(query: String, limit: Int): ToolResult {
         val rows = memory.searchNotifications(query, limit)
-        return ToolResult(
-            true,
-            if (rows.isEmpty()) "No captured notifications matched that search."
-            else rows.mapIndexed { index, row -> NotificationIntelligence.format(row, index + 1) }.joinToString("\n\n"),
+        return ToolResult(true, if (rows.isEmpty()) "No captured notifications matched that search." else rows.mapIndexed { index, row -> NotificationIntelligence.format(row, index + 1) }.joinToString("\n\n"))
+    }
+
+    private fun notificationActions(id: Long?): ToolResult {
+        if (id == null) return ToolResult(false, "CASPER needs the notification ID shown in notification results.")
+        val row = memory.notificationById(id) ?: return ToolResult(false, "I couldn't find CASPER notification ID $id.")
+        if (row.removedAt != null) return ToolResult(false, "That notification is no longer active.")
+        val key = row.notificationKey ?: return ToolResult(false, "That notification does not have live action metadata.")
+        val service = NotificationControlStore.service ?: return ToolResult(false, "Notification control is not connected. Enable CASPER Notification Intelligence in Android settings.")
+        val actions = service.replyActionsForKey(key)
+        return ToolResult(true, if (actions.isEmpty()) "That notification does not expose an Android direct-reply action." else actions.joinToString("\n") { "[REPLY ACTION ${it.index}] ${it.title}" })
+    }
+
+    private fun replyNotification(id: Long?, text: String, preferredAction: String?): ToolResult {
+        if (id == null) return ToolResult(false, "CASPER needs the notification ID shown in notification results.")
+        if (text.isBlank()) return ToolResult(false, "Reply text is empty.")
+        val row = memory.notificationById(id) ?: return ToolResult(false, "I couldn't find CASPER notification ID $id.")
+        if (row.removedAt != null) return ToolResult(false, "That notification is no longer active.")
+        val key = row.notificationKey ?: return ToolResult(false, "That notification does not have live action metadata.")
+        val service = NotificationControlStore.service ?: return ToolResult(false, "Notification control is not connected. Enable CASPER Notification Intelligence in Android settings.")
+        return service.replyByKey(key, text, preferredAction).fold(
+            onSuccess = { output -> ToolResult(true, output) },
+            onFailure = { error -> ToolResult(false, error.message ?: "Direct reply failed.") },
         )
     }
 
@@ -288,24 +238,21 @@ class ToolRouter(private val context: Context, private val memory: MemoryStore) 
             if (insights.isNotEmpty()) {
                 appendLine()
                 appendLine("CASPER INSIGHTS")
-                insights.forEach { appendLine("[${it.priority.uppercase()}] ${it.title}: ${it.body}") }
+                insights.forEach { appendLine("[${it.priority.uppercase(Locale.US)}] ${it.title}: ${it.body}") }
             }
         }.trim()
     }
 
     private fun formatInsights(limit: Int): String {
         val insights = memory.recentInsights(limit.coerceIn(1, 40))
-        return if (insights.isEmpty()) "CASPER hasn't generated proactive insights yet." else insights.joinToString("\n\n") {
-            "[INSIGHT ${it.id}] ${it.priority.uppercase()} · ${it.title}\n${it.body}"
-        }
+        return if (insights.isEmpty()) "CASPER hasn't generated proactive insights yet." else insights.joinToString("\n\n") { "[INSIGHT ${it.id}] ${it.priority.uppercase(Locale.US)} · ${it.title}\n${it.body}" }
     }
 
     private fun searchWeb(query: String, count: Int): ToolResult {
         val result = research.search(query, count)
         return result.fold(
             onSuccess = { hits ->
-                if (hits.isEmpty()) ToolResult(true, "No web results found for: $query")
-                else ToolResult(true, hits.mapIndexed { index, hit ->
+                if (hits.isEmpty()) ToolResult(true, "No web results found for: $query") else ToolResult(true, hits.mapIndexed { index, hit ->
                     buildString {
                         append("[SOURCE ${index + 1}] ")
                         appendLine(hit.title)
@@ -357,8 +304,7 @@ class ToolRouter(private val context: Context, private val memory: MemoryStore) 
                 return "Opening $name."
             }
         }
-        val matches = context.packageManager.getInstalledApplications(0)
-            .firstOrNull { context.packageManager.getApplicationLabel(it).toString().equals(name, ignoreCase = true) }
+        val matches = context.packageManager.getInstalledApplications(0).firstOrNull { context.packageManager.getApplicationLabel(it).toString().equals(name, ignoreCase = true) }
         val launch = matches?.packageName?.let(context.packageManager::getLaunchIntentForPackage)?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         return if (launch != null) {
             context.startActivity(launch)
@@ -377,10 +323,8 @@ class ToolRouter(private val context: Context, private val memory: MemoryStore) 
 
     private fun openNavigation(destination: String): String {
         if (destination.isBlank()) return "I need a destination."
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=${Uri.encode(destination)}"))
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        return runCatching { context.startActivity(intent); "Opening navigation to $destination." }
-            .getOrElse { "I couldn't open navigation: ${it.message}" }
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=${Uri.encode(destination)}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return runCatching { context.startActivity(intent); "Opening navigation to $destination." }.getOrElse { "I couldn't open navigation: ${it.message}" }
     }
 
     private fun openShareSheet(text: String, subject: String): String {
@@ -417,11 +361,10 @@ class ToolRouter(private val context: Context, private val memory: MemoryStore) 
     }
 
     private fun setAlarm(spec: String): String {
-        val match = Regex("""(\d{1,2})(?::(\d{2}))?\s*(am|pm)?""", RegexOption.IGNORE_CASE).find(spec)
-            ?: return "Tell me a time like 'set alarm for 7:30 AM'."
+        val match = Regex("""(\d{1,2})(?::(\d{2}))?\s*(am|pm)?""", RegexOption.IGNORE_CASE).find(spec) ?: return "Tell me a time like 'set alarm for 7:30 AM'."
         var hour = match.groupValues[1].toInt()
         val minute = match.groupValues[2].ifBlank { "0" }.toInt()
-        when (match.groupValues[3].lowercase()) {
+        when (match.groupValues[3].lowercase(Locale.US)) {
             "pm" -> if (hour < 12) hour += 12
             "am" -> if (hour == 12) hour = 0
         }
@@ -432,8 +375,7 @@ class ToolRouter(private val context: Context, private val memory: MemoryStore) 
             putExtra(AlarmClock.EXTRA_SKIP_UI, false)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        return runCatching { context.startActivity(intent); "Alarm ready." }
-            .getOrElse { "I couldn't open the alarm screen: ${it.message}" }
+        return runCatching { context.startActivity(intent); "Alarm ready." }.getOrElse { "I couldn't open the alarm screen: ${it.message}" }
     }
 
     private fun String?.asBool(): Boolean = when (this?.trim()?.lowercase(Locale.US)) {
@@ -442,6 +384,5 @@ class ToolRouter(private val context: Context, private val memory: MemoryStore) 
     }
 
     private fun textResult(text: String): ToolResult = ToolResult(!text.startsWith("I couldn't"), text)
-
     private fun accessibilityNeeded() = "Enable CASPER Device Control in Android Accessibility settings first."
 }
