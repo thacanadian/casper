@@ -1,9 +1,13 @@
 package com.casper.ai.services
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
+import android.graphics.Path
+import android.graphics.Rect
 import android.os.Bundle
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import java.util.Locale
 
 class CasperAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
@@ -30,21 +34,77 @@ class CasperAccessibilityService : AccessibilityService() {
         return out.toString().take(maxChars).ifBlank { "The current screen doesn't expose readable text." }
     }
 
+    /**
+     * A compact, coordinate-aware UI map for the agent. CASPER should inspect this before
+     * falling back to raw coordinates so gestures stay grounded in what Android exposes.
+     */
+    fun screenMap(maxNodes: Int = 90, maxChars: Int = 12_000): String {
+        val root = rootInActiveWindow ?: return "I can't map the active screen right now."
+        val rows = mutableListOf<String>()
+        val packageName = root.packageName?.toString().orEmpty()
+        walk(root) { node ->
+            if (rows.size >= maxNodes) return@walk
+            val text = node.text?.toString()?.replace(Regex("\\s+"), " ")?.trim().orEmpty()
+            val desc = node.contentDescription?.toString()?.replace(Regex("\\s+"), " ")?.trim().orEmpty()
+            val interactive = node.isClickable || node.isEditable || node.isScrollable || node.isCheckable || node.isFocusable
+            if (text.isBlank() && desc.isBlank() && !interactive) return@walk
+
+            val rect = Rect()
+            node.getBoundsInScreen(rect)
+            if (rect.width() <= 0 || rect.height() <= 0) return@walk
+            val label = when {
+                text.isNotBlank() && desc.isNotBlank() && !text.equals(desc, ignoreCase = true) -> "$text · $desc"
+                text.isNotBlank() -> text
+                desc.isNotBlank() -> desc
+                else -> "(unlabeled ${node.className?.toString()?.substringAfterLast('.').orEmpty()})"
+            }.take(220)
+            val flags = buildList {
+                if (node.isClickable) add("click")
+                if (node.isEditable) add("edit")
+                if (node.isScrollable) add("scroll")
+                if (node.isCheckable) add(if (node.isChecked) "checked" else "checkable")
+                if (node.isFocused) add("focused")
+                if (node.isSelected) add("selected")
+                if (!node.isEnabled) add("disabled")
+            }.joinToString(",")
+            rows += buildString {
+                append("[UI ${rows.size + 1}] \"")
+                append(label.replace('"', '\''))
+                append("\"")
+                node.className?.toString()?.substringAfterLast('.')?.takeIf { it.isNotBlank() }?.let {
+                    append(" class=$it")
+                }
+                append(" bounds=[${rect.left},${rect.top},${rect.right},${rect.bottom}]")
+                append(" center=(${rect.centerX()},${rect.centerY()})")
+                if (flags.isNotBlank()) append(" flags=$flags")
+                node.viewIdResourceName?.takeIf { it.isNotBlank() }?.let { append(" id=${it.substringAfterLast('/')}") }
+            }
+        }
+        return buildString {
+            appendLine("ACTIVE PACKAGE: ${packageName.ifBlank { "unknown" }}")
+            appendLine("VISIBLE UI MAP")
+            append(rows.joinToString("\n").take(maxChars))
+        }.trim().ifBlank { "The current screen exposes no mappable UI elements." }
+    }
+
     fun clickByText(query: String): Boolean {
         if (query.isBlank()) return false
         val root = rootInActiveWindow ?: return false
-        var candidate: AccessibilityNodeInfo? = null
+        var exact: AccessibilityNodeInfo? = null
+        var partial: AccessibilityNodeInfo? = null
         walk(root) { node ->
-            if (candidate == null) {
+            if (exact == null) {
                 val text = node.text?.toString().orEmpty()
                 val description = node.contentDescription?.toString().orEmpty()
-                if (text.contains(query, ignoreCase = true) || description.contains(query, ignoreCase = true)) {
-                    candidate = node
+                if (text.equals(query, ignoreCase = true) || description.equals(query, ignoreCase = true)) {
+                    exact = node
+                } else if (partial == null && (text.contains(query, ignoreCase = true) || description.contains(query, ignoreCase = true))) {
+                    partial = node
                 }
             }
         }
-        var node = candidate ?: return false
-        repeat(6) {
+        var node = exact ?: partial ?: return false
+        repeat(7) {
             if (node.isClickable && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
             node = node.parent ?: return false
         }
@@ -67,15 +127,41 @@ class CasperAccessibilityService : AccessibilityService() {
     fun typeText(value: String): Boolean {
         if (value.isBlank()) return false
         val root = rootInActiveWindow ?: return false
-        var editable: AccessibilityNodeInfo? = null
+        var focusedEditable: AccessibilityNodeInfo? = null
+        var fallbackEditable: AccessibilityNodeInfo? = null
         walk(root) { node ->
-            if (editable == null && node.isEditable && (node.isFocused || node.isFocusable)) editable = node
+            if (node.isEditable) {
+                if (node.isFocused && focusedEditable == null) focusedEditable = node
+                if (fallbackEditable == null) fallbackEditable = node
+            }
         }
-        val target = editable ?: return false
+        val target = focusedEditable ?: fallbackEditable ?: return false
+        if (!target.isFocused) target.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
         return target.performAction(
             AccessibilityNodeInfo.ACTION_SET_TEXT,
             Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value) }
         )
+    }
+
+    fun tapCoordinates(x: Int, y: Int): Boolean {
+        if (x < 0 || y < 0) return false
+        val path = Path().apply { moveTo(x.toFloat(), y.toFloat()) }
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0L, 80L))
+            .build()
+        return dispatchGesture(gesture, null, null)
+    }
+
+    fun swipe(startX: Int, startY: Int, endX: Int, endY: Int, durationMs: Long = 350L): Boolean {
+        if (listOf(startX, startY, endX, endY).any { it < 0 }) return false
+        val path = Path().apply {
+            moveTo(startX.toFloat(), startY.toFloat())
+            lineTo(endX.toFloat(), endY.toFloat())
+        }
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0L, durationMs.coerceIn(120L, 2_500L)))
+            .build()
+        return dispatchGesture(gesture, null, null)
     }
 
     fun home(): Boolean = performGlobalAction(GLOBAL_ACTION_HOME)
@@ -86,7 +172,7 @@ class CasperAccessibilityService : AccessibilityService() {
         val queue = ArrayDeque<AccessibilityNodeInfo>()
         queue.add(root)
         var visited = 0
-        while (queue.isNotEmpty() && visited < 2500) {
+        while (queue.isNotEmpty() && visited < 3000) {
             val node = queue.removeFirst()
             visit(node)
             visited++
