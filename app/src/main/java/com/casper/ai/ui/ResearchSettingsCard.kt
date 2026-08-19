@@ -104,5 +104,7 @@ fun ResearchSettingsCard(runtime: CasperRuntime) {
     }
 
     Spacer(Modifier.height(8.dp))
+    GoogleConnectionCard(runtime)
+    Spacer(Modifier.height(8.dp))
     ModelBootstrapCard(runtime)
 }
