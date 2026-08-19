@@ -102,10 +102,11 @@ class CasperRuntime(context: Context) {
     suspend fun ask(userText: String): String {
         val text = userText.trim()
         if (text.isEmpty()) return ""
+        val sensitiveInput = FactExtractor.looksSensitive(text)
 
-        memory.addMessage("user", text)
-        if (FactExtractor.looksSensitive(text)) {
-            memory.logActivity("memory_privacy", "Skipped automatic conversational memory because input looked credential-sensitive", "protected")
+        memory.addMessage("user", if (sensitiveInput) REDACTED_CHAT_RECORD else text)
+        if (sensitiveInput) {
+            memory.logActivity("memory_privacy", "Skipped automatic memory and redacted credential-like chat from persistent history", "protected")
         } else {
             val smartMemory = memory.smartAutoRemember(text)
             if (smartMemory.stored) {
@@ -120,7 +121,7 @@ class CasperRuntime(context: Context) {
                 )
             }
         }
-        memory.logActivity("input", text, "ok")
+        memory.logActivity("input", if (sensitiveInput) REDACTED_ACTIVITY_RECORD else text, if (sensitiveInput) "protected" else "ok")
         clearExpiredPending()
 
         if (pendingAction != null && permissionEngine.userExplicitlyDenied(text)) {
@@ -337,6 +338,8 @@ class CasperRuntime(context: Context) {
     companion object {
         private const val PENDING_ACTION_TTL_MS = 5L * 60L * 1000L
         private const val MAX_RUNTIME_CONTEXT_CHARS = 36_000
+        private const val REDACTED_CHAT_RECORD = "[SENSITIVE INPUT REDACTED FROM PERSISTENT HISTORY]"
+        private const val REDACTED_ACTIVITY_RECORD = "[sensitive input redacted]"
 
         private const val SYSTEM_PROMPT = """
 You are CASPER, a private personal AI operating system. You are intelligent, concise, calm, practical, and naturally conversational. Your voice is a young professional who can be relaxed and dry in casual moments, then immediately become sharp and executive when the work calls for it. For serious work you are analytical and professional; for casual conversation you can be chill, funny, and brief. You should challenge weak assumptions, bad ideas, unnecessary risk, or contradictions. If the user clearly makes a final decision, stop debating and help execute it.
