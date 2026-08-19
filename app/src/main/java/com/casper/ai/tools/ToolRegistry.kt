@@ -43,6 +43,6 @@ notifications.recent(limit) - Read recently captured Android notifications.
 memory.search(query) - Search CASPER memory text.
 memory.remember(content) - Save a permanent CASPER memory. Requires confirmation.
 web.search(query,count) - Search the live public web. Use this whenever current or external information could matter. Returns numbered sources with URLs and snippets.
-web.read(url) - Read the readable text of a public HTTP/HTTPS page after private-network safety checks. Use after search to inspect important sources.
+web.read(url) - Read a public webpage or text-based PDF after redirect and private-network safety checks. PDF text extraction is available on Android 15/API 35+.
 """.trim()
 }
