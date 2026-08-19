@@ -16,6 +16,8 @@
 - pending confirmation flow
 - semantic tap/scroll/type accessibility primitives
 - memory search tool
+- **v0.8 resumable agent checkpoints across one-action confirmations**
+- **v0.8 later gated actions still require fresh approval; no blanket-confirmation carryover**
 
 ## Phase 0.3 — Voice Presence + Web ✅ foundation / device tuning ongoing
 - sherpa-onnx `Hey Casper` / `Casper`
@@ -71,25 +73,32 @@
 - **v0.6 Quick Settings wake entry point**
 - **v0.6 launcher Talk/Briefing shortcuts**
 - **v0.7 launcher Connections shortcut + always-accessible in-app Hub entry**
+- **v0.8 launcher Mind shortcut**
 - semantic app/screen control retained
 - next: clipboard skills
 - camera and live visual context
 - screenshot/image reasoning
 - app-specific action skills
 
-## Phase 0.7 — Settings + Memory 2.0 🚧
+## Phase 0.7 — Settings + Memory 2.0 🚧 major v0.8 Mind slice implemented
 - **v0.7 accessible Settings Hub: Overview / Assistant / Voice / Device / AI+Web / Advanced**
 - **v0.7 plain-language settings search**
 - **v0.7 larger touch targets, clearer grouping, direct Android permission routes, improved connection diagnostics**
-- **relevance-first local recall using lexical overlap + permanence + recency + explicit-memory weighting**
+- **v0.8 structured current-fact store separate from legacy/TTL memories**
+- **v0.8 current-vs-superseded truth model + correction ledger**
+- **v0.8 conservative local personal-fact extraction**
+- **v0.8 people/project/location/device/organization entity-graph foundation**
+- **v0.8 encrypted private facts excluded from automatic prompt context**
+- **v0.8 automatic credential/passcode/API-secret memory refusal**
+- **v0.8 recent conversation continuity across process restarts**
+- **v0.8 improved deterministic relevance ranking: stemming, rarity, phrase/prefix, recency, explicit/permanent boosts, deduplication**
+- **v0.8 Smart Memory rejects questions, control chatter and device/tool commands from the 14-day recall pool**
 - **durable Mission Control**
 - local embedding model
 - semantic/vector recall
-- permanent / working / TTL memory classes
-- contradiction detection
-- memory consolidation
-- project/people/entity graph
-- encrypted sensitive memory partition
+- memory consolidation / episodic summaries
+- richer relationship graph + aliases
+- optional encrypted sync across trusted CASPER nodes
 
 ## Phase 0.8 — Actual Assistant Mode 🚧 functional foundation in v0.5
 - **battery-aware WorkManager pulses**
@@ -98,6 +107,7 @@
 - **local-model briefing synthesis + deterministic fallback**
 - **duplicate insight suppression**
 - **high/urgent proactive notifications**
+- **v0.8 proactive synthesis can use current non-private Mind facts**
 - learned priorities
 - monitored conditions with durable criteria
 - traffic/location context
