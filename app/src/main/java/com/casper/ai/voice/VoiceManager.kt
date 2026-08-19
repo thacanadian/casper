@@ -2,17 +2,36 @@ package com.casper.ai.voice
 
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.speech.tts.Voice
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
+/**
+ * CASPER's voice surface.
+ *
+ * The LLM owns the personality; this class makes Android's installed TTS sound less like a
+ * navigation prompt. Android exposes quality/latency/network metadata for voices but no reliable
+ * gender metadata, so CASPER chooses the strongest local US-English voice and applies the user's
+ * preferred young-professional delivery through rate/pitch and response cleanup.
+ */
 class VoiceManager(private val context: Context) : TextToSpeech.OnInitListener {
+    data class VoiceProfile(
+        val engine: String,
+        val voiceName: String,
+        val locale: String,
+        val quality: Int,
+        val latency: Int,
+        val networkRequired: Boolean,
+    )
+
     private val tts = TextToSpeech(context, this)
     private var recognizer: SpeechRecognizer? = null
     private var ttsReady = false
@@ -37,12 +56,49 @@ class VoiceManager(private val context: Context) : TextToSpeech.OnInitListener {
 
     override fun onInit(status: Int) {
         ttsReady = status == TextToSpeech.SUCCESS
-        if (ttsReady) {
-            tts.language = Locale.US
-            // Slightly faster than stock Android TTS without sounding rushed.
-            tts.setSpeechRate(1.04f)
-            tts.setPitch(0.98f)
-        }
+        if (!ttsReady) return
+
+        tts.language = Locale.US
+        selectCasperVoice()
+        // Slightly lower and conversational without turning the system voice into a caricature.
+        tts.setSpeechRate(CASPER_SPEECH_RATE)
+        tts.setPitch(CASPER_PITCH)
+    }
+
+    private fun selectCasperVoice() {
+        val voices = runCatching { tts.voices.orEmpty() }.getOrDefault(emptySet())
+        val candidates = voices
+            .filter { voice ->
+                voice.locale.language.equals("en", ignoreCase = true) &&
+                    (voice.locale.country.equals("US", ignoreCase = true) || voice.locale.country.isBlank())
+            }
+            .filterNot { it.features.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) }
+
+        val local = candidates.filterNot(Voice::isNetworkConnectionRequired)
+        val best = (local.ifEmpty { candidates }).sortedWith(
+            compareByDescending<Voice> { it.quality }
+                .thenBy { it.latency }
+                .thenBy { it.name }
+        ).firstOrNull()
+
+        if (best != null) runCatching { tts.voice = best }
+    }
+
+    fun voiceProfile(): VoiceProfile? {
+        if (!ttsReady) return null
+        val voice = runCatching { tts.voice }.getOrNull() ?: return null
+        return VoiceProfile(
+            engine = runCatching { tts.defaultEngine }.getOrDefault("Android TTS"),
+            voiceName = voice.name,
+            locale = voice.locale.toLanguageTag(),
+            quality = voice.quality,
+            latency = voice.latency,
+            networkRequired = voice.isNetworkConnectionRequired,
+        )
+    }
+
+    fun previewVoice() {
+        speak("Yeah, what's up? Give me the goal and I'll handle the details.")
     }
 
     fun listen(
@@ -51,7 +107,9 @@ class VoiceManager(private val context: Context) : TextToSpeech.OnInitListener {
         onError: (String) -> Unit,
     ) {
         cancelListening()
-        recognizer = if (SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) {
+        val canUseOnDevice = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
+        recognizer = if (canUseOnDevice) {
             SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
         } else {
             SpeechRecognizer.createSpeechRecognizer(context)
@@ -99,20 +157,44 @@ class VoiceManager(private val context: Context) : TextToSpeech.OnInitListener {
     }
 
     fun speak(text: String, onDone: (() -> Unit)? = null) {
-        if (!ttsReady || text.isBlank()) {
+        val spoken = prepareForSpeech(text)
+        if (!ttsReady || spoken.isBlank()) {
             onDone?.invoke()
             return
         }
         val id = "casper-${utteranceCounter.incrementAndGet()}"
         if (onDone != null) completionCallbacks[id] = onDone
-        val result = tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, id)
+        val result = tts.speak(spoken, TextToSpeech.QUEUE_FLUSH, null, id)
         if (result == TextToSpeech.ERROR) completionCallbacks.remove(id)?.invoke()
     }
 
     /**
-     * Stop speech without firing the old completion callback. Presence owns the next state
-     * after an interruption, so a cancelled response cannot accidentally close the session.
+     * Keep the rich response on screen, but don't make CASPER literally read Markdown, JSON,
+     * citations, or giant URLs out loud. Long voice answers end naturally and point to the UI.
      */
+    internal fun prepareForSpeech(raw: String): String {
+        var text = raw.trim()
+        if (text.isBlank()) return text
+
+        text = text
+            .replace(Regex("```[\\s\\S]*?```"), " I put the technical details on screen. ")
+            .replace(Regex("\\[([^]]+)]\\((https?://[^)]+)\\)"), "$1")
+            .replace(Regex("https?://\\S+"), "")
+            .replace(Regex("(?m)^#{1,6}\\s*"), "")
+            .replace("**", "")
+            .replace("__", "")
+            .replace("`", "")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+
+        if (text.length <= MAX_SPOKEN_CHARS) return text
+        val window = text.take(MAX_SPOKEN_CHARS)
+        val sentenceEnd = maxOf(window.lastIndexOf('.'), window.lastIndexOf('!'), window.lastIndexOf('?'))
+        val clipped = if (sentenceEnd > MAX_SPOKEN_CHARS / 2) window.take(sentenceEnd + 1) else window.trimEnd()
+        return "$clipped I put the rest on screen."
+    }
+
+    /** Stop speech without allowing an obsolete completion callback to close the live session. */
     fun interruptSpeech(): Boolean {
         val wasSpeaking = isSpeaking()
         completionCallbacks.clear()
@@ -135,5 +217,11 @@ class VoiceManager(private val context: Context) : TextToSpeech.OnInitListener {
         SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Microphone permission is missing."
         SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Speech recognition network fallback failed."
         else -> "Speech recognition error $code"
+    }
+
+    companion object {
+        private const val CASPER_SPEECH_RATE = 1.02f
+        private const val CASPER_PITCH = 0.93f
+        private const val MAX_SPOKEN_CHARS = 1_800
     }
 }
