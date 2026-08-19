@@ -26,7 +26,11 @@ jobs:
       - name: Build debug APK
         run: gradle :app:assembleDebug --stacktrace
       - name: Export signing fingerprint
-        run: keytool -printcert -jarfile app/build/outputs/apk/debug/app-debug.apk > app/build/outputs/apk/debug/signing-report.txt
+        shell: bash
+        run: |
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)"
+          test -n "$APKSIGNER"
+          "$APKSIGNER" verify --print-certs app/build/outputs/apk/debug/app-debug.apk > app/build/outputs/apk/debug/signing-report.txt
       - uses: actions/upload-artifact@v4
         with:
           name: CASPER-debug-apk
