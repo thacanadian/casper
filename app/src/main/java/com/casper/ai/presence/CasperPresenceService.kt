@@ -15,6 +15,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import com.casper.ai.CasperApplication
 import com.casper.ai.MainActivity
+import com.casper.ai.R
 import com.casper.ai.core.CasperStatus
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -38,6 +39,7 @@ class CasperPresenceService : Service() {
     private var sessionTurns = 0
     private var sessionActive = false
     private var tapToInterrupt = true
+    private var manualWakePending = false
 
     override fun onCreate() {
         super.onCreate()
@@ -54,6 +56,7 @@ class CasperPresenceService : Service() {
                 stopSelf()
                 return START_NOT_STICKY
             }
+            ACTION_MANUAL_WAKE -> manualWakePending = true
         }
 
         active.set(true)
@@ -63,7 +66,16 @@ class CasperPresenceService : Service() {
             notification("CASPER presence is starting…"),
             if (Build.VERSION.SDK_INT >= 30) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0,
         )
-        prepareAndListen()
+
+        if (sessionActive && manualWakePending) {
+            manualWakePending = false
+            runtime.voice.interruptSpeech()
+            runtime.voice.cancelListening()
+            overlay.update(CasperStatus.LISTENING, "Go ahead.")
+            mainHandler.postDelayed({ listenForCommand(isFollowUp = true) }, 90L)
+        } else {
+            prepareAndListen()
+        }
         return START_STICKY
     }
 
@@ -82,8 +94,14 @@ class CasperPresenceService : Service() {
                 }
                 runtime.memory.logActivity("wake_model", "CASPER wake model installed", "ok")
             }
-            updateNotification("Listening locally for “Casper”")
-            startWakeLoop()
+
+            if (manualWakePending) {
+                manualWakePending = false
+                handleWake("quick_settings")
+            } else {
+                updateNotification("Listening locally for “Casper”")
+                startWakeLoop()
+            }
         }
     }
 
@@ -100,6 +118,7 @@ class CasperPresenceService : Service() {
 
     private fun handleWake(keyword: String) {
         if (!active.get()) return
+        wakeEngine.stop()
         sessionActive = true
         sessionTurns = 0
         runtime.memory.logActivity("wake_word", keyword, "ok")
@@ -188,7 +207,6 @@ class CasperPresenceService : Service() {
                 if (sessionTurns >= MAX_CONVERSATION_TURNS) {
                     finishWakeSession()
                 } else {
-                    // Keep a short conversational window open. A normal speech timeout closes it quietly.
                     mainHandler.postDelayed({ listenForCommand(isFollowUp = true) }, FOLLOW_UP_DELAY_MS)
                 }
             }
@@ -264,7 +282,7 @@ class CasperPresenceService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(com.casper.ai.R.drawable.ic_casper)
+            .setSmallIcon(R.drawable.ic_casper_tile)
             .setContentTitle("CASPER // PRESENCE ONLINE")
             .setContentText(message)
             .setOngoing(true)
@@ -281,6 +299,7 @@ class CasperPresenceService : Service() {
     override fun onDestroy() {
         active.set(false)
         sessionActive = false
+        manualWakePending = false
         runtime.voice.cancelListening()
         runtime.voice.interruptSpeech()
         wakeEngine.destroy()
@@ -295,6 +314,7 @@ class CasperPresenceService : Service() {
     companion object {
         const val ACTION_START = "com.casper.ai.action.START_PRESENCE"
         const val ACTION_STOP = "com.casper.ai.action.STOP_PRESENCE"
+        const val ACTION_MANUAL_WAKE = "com.casper.ai.action.MANUAL_WAKE"
         private const val CHANNEL_ID = "casper_presence"
         private const val NOTIFICATION_ID = 3201
         private const val MAX_CONVERSATION_TURNS = 4
