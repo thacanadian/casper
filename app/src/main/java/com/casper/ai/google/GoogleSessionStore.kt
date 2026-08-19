@@ -25,7 +25,12 @@ class GoogleSessionStore(context: Context) {
         )
     }
 
-    fun isConnected(): Boolean = hasToken() && GoogleScopes.readOnlyStrings.all { session()?.grantedScopes?.contains(it) == true }
+    fun hasReadAccess(): Boolean = hasToken() && GoogleScopes.readOnlyStrings.all { session()?.grantedScopes?.contains(it) == true }
+
+    fun hasFullCapability(): Boolean = hasToken() && GoogleScopes.allStrings.all { session()?.grantedScopes?.contains(it) == true }
+
+    /** v0.5 treats a fully upgraded token as the healthy connected state. */
+    fun isConnected(): Boolean = hasFullCapability()
 
     fun save(accessToken: String, accountEmail: String?, grantedScopes: Collection<String>) {
         secrets.put(SecretStore.GOOGLE_ACCESS_TOKEN, accessToken)

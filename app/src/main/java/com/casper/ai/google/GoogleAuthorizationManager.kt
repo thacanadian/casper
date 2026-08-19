@@ -14,6 +14,10 @@ class GoogleAuthorizationManager(private val store: GoogleSessionStore) {
         val grantedScopes: Set<String>,
     )
 
+    /**
+     * Request the complete CASPER Workspace capability set. Read operations remain
+     * automatic; mutation still goes through CASPER's independent confirmation gate.
+     */
     fun authorize(
         activity: Activity,
         onResolution: (PendingIntent) -> Unit,
@@ -21,7 +25,7 @@ class GoogleAuthorizationManager(private val store: GoogleSessionStore) {
         onError: (String) -> Unit,
     ) {
         val request = AuthorizationRequest.builder()
-            .setRequestedScopes(GoogleScopes.readOnly)
+            .setRequestedScopes(GoogleScopes.all)
             .build()
 
         Identity.getAuthorizationClient(activity)
@@ -55,7 +59,7 @@ class GoogleAuthorizationManager(private val store: GoogleSessionStore) {
         onError: (String) -> Unit,
     ) {
         val request = RevokeAccessRequest.builder()
-            .setScopes(GoogleScopes.readOnly)
+            .setScopes(GoogleScopes.all)
             .build()
         Identity.getAuthorizationClient(activity)
             .revokeAccess(request)
@@ -73,9 +77,9 @@ class GoogleAuthorizationManager(private val store: GoogleSessionStore) {
         val token = result.accessToken?.trim().orEmpty()
         require(token.isNotBlank()) { "Google did not return an access token." }
         val scopes = result.grantedScopes?.toSet().orEmpty()
-        val missing = GoogleScopes.readOnlyStrings.filterNot(scopes::contains)
+        val missing = GoogleScopes.allStrings.filterNot(scopes::contains)
         require(missing.isEmpty()) {
-            "Google connection is missing ${missing.size} requested permission${if (missing.size == 1) "" else "s"}."
+            "Google connection is missing ${missing.size} requested permission${if (missing.size == 1) "" else "s"}. Reconnect and approve the new CASPER v0.5 permissions."
         }
         val email = result.toGoogleSignInAccount()?.email
         store.save(token, email, scopes)

@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="talk_to_casper"
+        android:enabled="true"
+        android:icon="@drawable/ic_casper_mark"
+        android:shortcutShortLabel="@string/shortcut_talk_short"
+        android:shortcutLongLabel="@string/shortcut_talk_long">
+        <intent
+            android:action="com.casper.ai.action.MANUAL_WAKE_ACTIVITY"
+            android:targetPackage="com.casper.ai"
+            android:targetClass="com.casper.ai.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="casper_briefing"
+        android:enabled="true"
+        android:icon="@drawable/ic_casper_mark"
+        android:shortcutShortLabel="@string/shortcut_brief_short"
+        android:shortcutLongLabel="@string/shortcut_brief_long">
+        <intent
+            android:action="com.casper.ai.action.OPEN_BRIEFING_ACTIVITY"
+            android:targetPackage="com.casper.ai"
+            android:targetClass="com.casper.ai.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="casper_voice"
+        android:enabled="true"
+        android:icon="@drawable/ic_casper_mark"
+        android:shortcutShortLabel="@string/shortcut_voice_short"
+        android:shortcutLongLabel="@string/shortcut_voice_long">
+        <intent
+            android:action="com.casper.ai.action.PREVIEW_VOICE_ACTIVITY"
+            android:targetPackage="com.casper.ai"
+            android:targetClass="com.casper.ai.MainActivity" />
+    </shortcut>
+</shortcuts>

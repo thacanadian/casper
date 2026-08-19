@@ -1,11 +1,15 @@
 package com.casper.ai.google
 
 import android.net.Uri
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.nio.charset.StandardCharsets
 import java.time.Duration
 import java.time.Instant
+import java.util.Base64
+import java.util.UUID
 
 class GoogleWorkspaceClient(private val sessionStore: GoogleSessionStore) {
     fun connectionStatus(): String {
@@ -14,7 +18,7 @@ class GoogleWorkspaceClient(private val sessionStore: GoogleSessionStore) {
         return buildString {
             append("Google connected")
             session.accountEmail?.let { append(" as $it") }
-            append(". Read access: Gmail, Calendar, Drive/Docs/Sheets, and Contacts.")
+            append(". Read access: Gmail, Calendar, Drive/Docs/Sheets, Contacts. Confirmation-gated write access: Gmail drafts/send/reply, Calendar events, and CASPER-created Drive files.")
         }
     }
 
@@ -41,6 +45,7 @@ class GoogleWorkspaceClient(private val sessionStore: GoogleSessionStore) {
                     .appendQueryParameter("metadataHeaders", "Subject")
                     .appendQueryParameter("metadataHeaders", "From")
                     .appendQueryParameter("metadataHeaders", "Date")
+                    .appendQueryParameter("metadataHeaders", "Message-ID")
                     .build()
                     .toString()
                 val detail = getJson(detailUrl)
@@ -60,13 +65,85 @@ class GoogleWorkspaceClient(private val sessionStore: GoogleSessionStore) {
                 add(
                     buildString {
                         append("[EMAIL ${i + 1}] $subject\n")
-                        append("From: $from")
+                        append("Message ID: $id")
+                        detail.optString("threadId").takeIf { it.isNotBlank() }?.let { append("\nThread ID: $it") }
+                        append("\nFrom: $from")
                         if (date.isNotBlank()) append("\nDate: $date")
                         if (snippet.isNotBlank()) append("\nSnippet: $snippet")
                     }
                 )
             }
         }.joinToString("\n\n")
+    }
+
+    fun createGmailDraft(
+        to: String,
+        subject: String,
+        body: String,
+        cc: String = "",
+        bcc: String = "",
+    ): Result<String> = runCatching {
+        val raw = buildRawEmail(to, subject, body, cc, bcc)
+        val request = JSONObject().put("message", JSONObject().put("raw", raw))
+        val result = postJson("https://gmail.googleapis.com/gmail/v1/users/me/drafts", request)
+        val id = result.optString("id")
+        val message = result.optJSONObject("message")
+        "Gmail draft created${id.takeIf { it.isNotBlank() }?.let { " (draft $it)" } ?: ""}${message?.optString("threadId")?.takeIf { it.isNotBlank() }?.let { ". Thread $it." } ?: "."}"
+    }
+
+    fun sendGmail(
+        to: String,
+        subject: String,
+        body: String,
+        cc: String = "",
+        bcc: String = "",
+    ): Result<String> = runCatching {
+        val raw = buildRawEmail(to, subject, body, cc, bcc)
+        val result = postJson(
+            "https://gmail.googleapis.com/gmail/v1/users/me/messages/send",
+            JSONObject().put("raw", raw),
+        )
+        "Email sent successfully${result.optString("id").takeIf { it.isNotBlank() }?.let { " (message $it)" } ?: ""}."
+    }
+
+    fun replyGmail(messageId: String, body: String): Result<String> = runCatching {
+        require(messageId.isNotBlank()) { "Original Gmail message ID is required." }
+        require(body.isNotBlank()) { "Reply body is empty." }
+        val detailUrl = Uri.parse("https://gmail.googleapis.com/gmail/v1/users/me/messages/$messageId")
+            .buildUpon()
+            .appendQueryParameter("format", "metadata")
+            .appendQueryParameter("metadataHeaders", "Subject")
+            .appendQueryParameter("metadataHeaders", "From")
+            .appendQueryParameter("metadataHeaders", "Reply-To")
+            .appendQueryParameter("metadataHeaders", "Message-ID")
+            .build()
+            .toString()
+        val detail = getJson(detailUrl)
+        val headers = detail.optJSONObject("payload")?.optJSONArray("headers")
+        fun header(name: String): String {
+            if (headers == null) return ""
+            for (i in 0 until headers.length()) {
+                val item = headers.optJSONObject(i) ?: continue
+                if (item.optString("name").equals(name, ignoreCase = true)) return item.optString("value")
+            }
+            return ""
+        }
+        val recipient = header("Reply-To").ifBlank { header("From") }
+        require(recipient.isNotBlank()) { "Could not determine the reply recipient." }
+        val originalSubject = header("Subject")
+        val subject = if (originalSubject.startsWith("Re:", ignoreCase = true)) originalSubject else "Re: $originalSubject"
+        val rfcMessageId = header("Message-ID")
+        val raw = buildRawEmail(
+            to = recipient,
+            subject = subject,
+            body = body,
+            inReplyTo = rfcMessageId,
+            references = rfcMessageId,
+        )
+        val request = JSONObject().put("raw", raw)
+        detail.optString("threadId").takeIf { it.isNotBlank() }?.let { request.put("threadId", it) }
+        val result = postJson("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", request)
+        "Reply sent successfully${result.optString("id").takeIf { it.isNotBlank() }?.let { " (message $it)" } ?: ""}."
     }
 
     fun upcomingCalendar(hours: Int = 168, limit: Int = 20): Result<String> = runCatching {
@@ -98,6 +175,7 @@ class GoogleWorkspaceClient(private val sessionStore: GoogleSessionStore) {
                 add(
                     buildString {
                         append("[EVENT ${i + 1}] $summary")
+                        event.optString("id").takeIf { it.isNotBlank() }?.let { append("\nEvent ID: $it") }
                         if (starts.isNotBlank()) append("\nStart: $starts")
                         if (ends.isNotBlank()) append("\nEnd: $ends")
                         if (location.isNotBlank()) append("\nLocation: $location")
@@ -106,6 +184,77 @@ class GoogleWorkspaceClient(private val sessionStore: GoogleSessionStore) {
                 )
             }
         }.joinToString("\n\n")
+    }
+
+    fun createCalendarEvent(
+        summary: String,
+        start: String,
+        end: String,
+        location: String = "",
+        description: String = "",
+        attendees: String = "",
+        timeZone: String = "",
+        sendUpdates: Boolean = false,
+    ): Result<String> = runCatching {
+        require(summary.isNotBlank()) { "Calendar event title is required." }
+        val event = JSONObject()
+            .put("summary", summary.trim())
+            .put("start", eventTime(start, timeZone))
+            .put("end", eventTime(end, timeZone))
+        if (location.isNotBlank()) event.put("location", location.trim())
+        if (description.isNotBlank()) event.put("description", description)
+        val attendeeList = parseAttendees(attendees)
+        if (attendeeList.length() > 0) event.put("attendees", attendeeList)
+        val url = Uri.parse("https://www.googleapis.com/calendar/v3/calendars/primary/events")
+            .buildUpon()
+            .appendQueryParameter("sendUpdates", if (sendUpdates) "all" else "none")
+            .build()
+            .toString()
+        val result = postJson(url, event)
+        buildString {
+            append("Calendar event created: ${result.optString("summary").ifBlank { summary.trim() }}")
+            result.optString("id").takeIf { it.isNotBlank() }?.let { append("\nEvent ID: $it") }
+            result.optString("htmlLink").takeIf { it.isNotBlank() }?.let { append("\nURL: $it") }
+            if (attendeeList.length() > 0 && !sendUpdates) append("\nAttendees were added without sending update emails.")
+        }
+    }
+
+    fun updateCalendarEvent(
+        eventId: String,
+        summary: String = "",
+        start: String = "",
+        end: String = "",
+        location: String? = null,
+        description: String? = null,
+        timeZone: String = "",
+        sendUpdates: Boolean = false,
+    ): Result<String> = runCatching {
+        require(eventId.isNotBlank()) { "Calendar event ID is required." }
+        val patch = JSONObject()
+        if (summary.isNotBlank()) patch.put("summary", summary.trim())
+        if (start.isNotBlank()) patch.put("start", eventTime(start, timeZone))
+        if (end.isNotBlank()) patch.put("end", eventTime(end, timeZone))
+        if (location != null) patch.put("location", location)
+        if (description != null) patch.put("description", description)
+        require(patch.length() > 0) { "No calendar changes were supplied." }
+        val url = Uri.parse("https://www.googleapis.com/calendar/v3/calendars/primary/events/${Uri.encode(eventId)}")
+            .buildUpon()
+            .appendQueryParameter("sendUpdates", if (sendUpdates) "all" else "none")
+            .build()
+            .toString()
+        val result = patchJson(url, patch)
+        "Calendar event updated: ${result.optString("summary").ifBlank { eventId }}."
+    }
+
+    fun deleteCalendarEvent(eventId: String, sendUpdates: Boolean = false): Result<String> = runCatching {
+        require(eventId.isNotBlank()) { "Calendar event ID is required." }
+        val url = Uri.parse("https://www.googleapis.com/calendar/v3/calendars/primary/events/${Uri.encode(eventId)}")
+            .buildUpon()
+            .appendQueryParameter("sendUpdates", if (sendUpdates) "all" else "none")
+            .build()
+            .toString()
+        requestText("DELETE", url, maxChars = 8_000)
+        "Calendar event deleted."
     }
 
     fun searchDrive(query: String, limit: Int = 12): Result<String> = runCatching {
@@ -155,13 +304,61 @@ class GoogleWorkspaceClient(private val sessionStore: GoogleSessionStore) {
                         mime == "application/json" ||
                         mime == "application/xml" ||
                         mime == "application/javascript"
-                ) { "This v0.4 reader supports Google Docs, Google Sheets, and text-like Drive files. PDF/binary parsing comes next." }
+                ) { "This reader supports Google Docs, Google Sheets, and text-like Drive files. PDF/binary parsing remains handled by CASPER's web/PDF research path." }
                 Uri.parse("https://www.googleapis.com/drive/v3/files/$fileId")
                     .buildUpon().appendQueryParameter("alt", "media").build().toString()
             }
         }
         val text = getText(url, maxChars = 30_000).trim()
         if (text.isBlank()) "The Drive file was readable but contained no text." else text
+    }
+
+    /**
+     * Creates a plain-text/Markdown/JSON file owned by CASPER using drive.file scope.
+     * This does not grant CASPER blanket write access to arbitrary pre-existing Drive files.
+     */
+    fun createDriveText(
+        name: String,
+        content: String,
+        mimeType: String = "text/plain",
+        folderId: String = "",
+    ): Result<String> = runCatching {
+        require(name.isNotBlank()) { "Drive file name is required." }
+        val safeMime = mimeType.trim().ifBlank { "text/plain" }
+        require(safeMime.startsWith("text/") || safeMime in setOf("application/json", "application/xml")) {
+            "CASPER v0.5 only creates text-like Drive files through this tool."
+        }
+        val boundary = "casper-${UUID.randomUUID()}"
+        val metadata = JSONObject().put("name", name.trim())
+        if (folderId.isNotBlank()) metadata.put("parents", JSONArray().put(folderId.trim()))
+        val multipart = buildString {
+            append("--$boundary\r\n")
+            append("Content-Type: application/json; charset=UTF-8\r\n\r\n")
+            append(metadata.toString())
+            append("\r\n--$boundary\r\n")
+            append("Content-Type: $safeMime; charset=UTF-8\r\n\r\n")
+            append(content)
+            append("\r\n--$boundary--\r\n")
+        }
+        val url = Uri.parse("https://www.googleapis.com/upload/drive/v3/files")
+            .buildUpon()
+            .appendQueryParameter("uploadType", "multipart")
+            .appendQueryParameter("fields", "id,name,mimeType,webViewLink")
+            .build()
+            .toString()
+        val response = requestText(
+            method = "POST",
+            url = url,
+            body = multipart,
+            contentType = "multipart/related; boundary=$boundary",
+            maxChars = 100_000,
+        )
+        val result = JSONObject(response)
+        buildString {
+            append("Drive file created: ${result.optString("name").ifBlank { name.trim() }}")
+            result.optString("id").takeIf { it.isNotBlank() }?.let { append("\nFile ID: $it") }
+            result.optString("webViewLink").takeIf { it.isNotBlank() }?.let { append("\nURL: $it") }
+        }
     }
 
     fun searchContacts(query: String, limit: Int = 20): Result<String> = runCatching {
@@ -197,28 +394,106 @@ class GoogleWorkspaceClient(private val sessionStore: GoogleSessionStore) {
         if (rows.isEmpty()) "No Google contacts matched that search." else rows.joinToString("\n\n")
     }
 
+    private fun buildRawEmail(
+        to: String,
+        subject: String,
+        body: String,
+        cc: String = "",
+        bcc: String = "",
+        inReplyTo: String = "",
+        references: String = "",
+    ): String {
+        require(to.isNotBlank()) { "Email recipient is required." }
+        val safeTo = headerValue(to)
+        val safeCc = headerValue(cc)
+        val safeBcc = headerValue(bcc)
+        val safeSubject = headerValue(subject)
+        val safeReply = headerValue(inReplyTo)
+        val safeReferences = headerValue(references)
+        val raw = buildString {
+            append("To: $safeTo\r\n")
+            if (safeCc.isNotBlank()) append("Cc: $safeCc\r\n")
+            if (safeBcc.isNotBlank()) append("Bcc: $safeBcc\r\n")
+            append("Subject: $safeSubject\r\n")
+            if (safeReply.isNotBlank()) append("In-Reply-To: $safeReply\r\n")
+            if (safeReferences.isNotBlank()) append("References: $safeReferences\r\n")
+            append("MIME-Version: 1.0\r\n")
+            append("Content-Type: text/plain; charset=UTF-8\r\n")
+            append("Content-Transfer-Encoding: 8bit\r\n\r\n")
+            append(body)
+        }
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(raw.toByteArray(StandardCharsets.UTF_8))
+    }
+
+    private fun headerValue(value: String): String = value.replace('\r', ' ').replace('\n', ' ').trim()
+
+    private fun eventTime(value: String, timeZone: String): JSONObject {
+        val clean = value.trim()
+        require(clean.isNotBlank()) { "Calendar time is required." }
+        return if (Regex("^\\d{4}-\\d{2}-\\d{2}$").matches(clean)) {
+            JSONObject().put("date", clean)
+        } else {
+            require(clean.contains('T')) { "Use RFC3339 date-time (for example 2026-08-20T15:00:00-05:00) or YYYY-MM-DD for all-day events." }
+            JSONObject().put("dateTime", clean).apply {
+                if (timeZone.isNotBlank()) put("timeZone", timeZone.trim())
+            }
+        }
+    }
+
+    private fun parseAttendees(attendees: String): JSONArray {
+        val array = JSONArray()
+        attendees.split(',', ';')
+            .map(String::trim)
+            .filter(String::isNotBlank)
+            .distinct()
+            .forEach { array.put(JSONObject().put("email", it)) }
+        return array
+    }
+
     private fun getJson(url: String): JSONObject = JSONObject(getText(url, maxChars = 2_000_000))
 
-    private fun getText(url: String, maxChars: Int): String {
+    private fun postJson(url: String, body: JSONObject): JSONObject =
+        JSONObject(requestText("POST", url, body.toString(), "application/json; charset=UTF-8", 2_000_000))
+
+    private fun patchJson(url: String, body: JSONObject): JSONObject =
+        JSONObject(requestText("PATCH", url, body.toString(), "application/json; charset=UTF-8", 2_000_000))
+
+    private fun getText(url: String, maxChars: Int): String = requestText("GET", url, maxChars = maxChars)
+
+    private fun requestText(
+        method: String,
+        url: String,
+        body: String? = null,
+        contentType: String? = null,
+        maxChars: Int = 2_000_000,
+    ): String {
         val token = sessionStore.accessToken()
             ?: error("Google access needs to be refreshed. Open CASPER Settings → Google Brainstem and tap Connect / Refresh.")
         val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
+            requestMethod = method
             connectTimeout = 15_000
-            readTimeout = 25_000
+            readTimeout = 30_000
             setRequestProperty("Authorization", "Bearer $token")
             setRequestProperty("Accept", "application/json, text/plain, text/csv, */*")
             setRequestProperty("Accept-Encoding", "identity")
-            setRequestProperty("User-Agent", "CASPER-Android/0.4")
+            setRequestProperty("User-Agent", "CASPER-Android/0.5")
+            if (body != null) {
+                doOutput = true
+                setRequestProperty("Content-Type", contentType ?: "application/json; charset=UTF-8")
+            }
         }
         try {
+            if (body != null) {
+                connection.outputStream.use { it.write(body.toByteArray(StandardCharsets.UTF_8)) }
+            }
             val status = connection.responseCode
             val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-            val body = stream?.bufferedReader()?.use { reader ->
+            val response = stream?.bufferedReader()?.use { reader ->
                 val output = StringBuilder()
                 val buffer = CharArray(8192)
-                while (output.length < maxChars) {
-                    val count = reader.read(buffer, 0, minOf(buffer.size, maxChars - output.length))
+                val safeMax = maxChars.coerceIn(1_000, 4_000_000)
+                while (output.length < safeMax) {
+                    val count = reader.read(buffer, 0, minOf(buffer.size, safeMax - output.length))
                     if (count <= 0) break
                     output.append(buffer, 0, count)
                 }
@@ -230,11 +505,11 @@ class GoogleWorkspaceClient(private val sessionStore: GoogleSessionStore) {
             }
             check(status in 200..299) {
                 when (status) {
-                    403 -> "Google denied this request. Make sure the required Google Workspace API is enabled in CASPER's Google Cloud project. ${body.take(350)}"
-                    else -> "Google API returned HTTP $status: ${body.take(350)}"
+                    403 -> "Google denied this request. Reconnect CASPER to approve v0.5 permissions and make sure the required Google Workspace API is enabled. ${response.take(450)}"
+                    else -> "Google API returned HTTP $status: ${response.take(450)}"
                 }
             }
-            return body
+            return response
         } finally {
             connection.disconnect()
         }

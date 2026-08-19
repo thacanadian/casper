@@ -11,8 +11,8 @@ android {
         applicationId = "com.casper.ai"
         minSdk = 29
         targetSdk = 37
-        versionCode = 4
-        versionName = "0.4.0"
+        versionCode = 6
+        versionName = "0.6.0"
 
         // CASPER is currently a private build for the user's modern Samsung device.
         // Restricting to arm64 keeps sherpa-onnx's native payload from multiplying across emulator ABIs.
@@ -51,6 +51,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.0")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.0")
     implementation("androidx.datastore:datastore-preferences:1.2.1")
+    implementation("androidx.work:work-runtime-ktx:2.11.2")
 
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")
@@ -70,4 +71,9 @@ dependencies {
 
     // Web research reader. Search providers remain swappable behind CASPER's research client.
     implementation("org.jsoup:jsoup:1.23.1")
+
+    testImplementation("junit:junit:4.13.2")
+    // Android's org.json classes are framework stubs in local JVM tests. Use the reference
+    // implementation so parser tests exercise the same JSON behavior rather than returning stubs.
+    testImplementation("org.json:json:20260719")
 }
