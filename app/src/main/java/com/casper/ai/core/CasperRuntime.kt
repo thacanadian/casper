@@ -15,6 +15,7 @@ import com.casper.ai.google.GoogleWorkspaceClient
 import com.casper.ai.memory.MemoryStore
 import com.casper.ai.memory.buildRelevantContext
 import com.casper.ai.memory.recentConversationContext
+import com.casper.ai.memory.smartAutoRemember
 import com.casper.ai.mind.FactExtractor
 import com.casper.ai.mind.MindStore
 import com.casper.ai.model.ModelManager
@@ -69,7 +70,7 @@ class CasperRuntime(context: Context) {
 
     fun bootstrap() {
         memory.cleanupExpired()
-        mind.health() // Opens/validates the additive Mind database early so failures surface at startup.
+        mind.health()
         scope.launch {
             modelManager.modelPath.collect { path ->
                 if (path.isNullOrBlank()) {
@@ -106,7 +107,10 @@ class CasperRuntime(context: Context) {
         if (FactExtractor.looksSensitive(text)) {
             memory.logActivity("memory_privacy", "Skipped automatic conversational memory because input looked credential-sensitive", "protected")
         } else {
-            memory.autoRemember(text)
+            val smartMemory = memory.smartAutoRemember(text)
+            if (smartMemory.stored) {
+                memory.logActivity("memory_learn", "Stored ${smartMemory.reason} conversational memory", "ok")
+            }
             val learned = mind.learnFromUserText(text)
             if (learned.learned > 0 || learned.corrected > 0) {
                 memory.logActivity(
