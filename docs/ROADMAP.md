@@ -29,6 +29,9 @@
 - multi-step research with source URLs
 - **v0.5: one wake -> multi-turn conversation**
 - **v0.5: tap-to-interrupt floating HUD**
+- **v0.6: Commander identity integrated into the live reactor + launcher/system marks**
+- **v0.6: tuned young-professional TTS selection/delivery + speech-safe formatting**
+- **v0.6: Quick Settings manual wake + Talk/Briefing launcher shortcuts**
 - remaining: physical-device threshold/false-alarm and Samsung battery/OEM tuning
 
 ## Phase 0.4 — Google Brainstem ✅ v0.5 first write layer
@@ -53,12 +56,14 @@
 - personal file/photo index
 - later: connector relay so CASPER can use OAuth/service connections without device-stored personal tokens
 
-## Phase 0.6 — Deep Android Control 🚧 major v0.5 slice implemented
+## Phase 0.6 — Deep Android Control 🚧 major v0.5/v0.6 slices implemented
 - **grounded accessibility screen map**
 - **exact tap/swipe gestures**
 - **notification priority/search/digest/dismiss**
 - **Android RemoteInput direct reply bridge**
 - **share sheet / dialer / SMS composer**
+- **v0.6 Quick Settings wake entry point**
+- **v0.6 launcher Talk/Briefing shortcuts**
 - semantic app/screen control retained
 - next: clipboard skills
 - camera and live visual context
