@@ -77,12 +77,18 @@ object FactExtractor {
         return lower.endsWith('?') || QUESTION_PREFIXES.any { lower.startsWith(it) }
     }
 
-    private fun cleanValue(raw: String): String = raw
-        .trim()
-        .trim('"', '\'', ' ', ':', ';', '-')
-        .replace(Regex("\\s+"), " ")
-        .removeSuffix(" right now")
-        .trim()
+    private fun cleanValue(raw: String): String {
+        var value = raw
+            .trim()
+            .trim('"', '\'', ' ', ':', ';', '-')
+            .replace(Regex("\\s+"), " ")
+            .removeSuffix(" right now")
+            .trim()
+        val boundaries = listOf(" and I ", " but I ", " while I ", " because I ")
+        val cut = boundaries.map { marker -> value.indexOf(marker, ignoreCase = true) }.filter { it > 0 }.minOrNull()
+        if (cut != null) value = value.take(cut).trim()
+        return value
+    }
 
     private fun sanitizePredicate(raw: String): String = raw
         .lowercase(Locale.US)
