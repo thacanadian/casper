@@ -28,6 +28,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -40,6 +41,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun AssistantCenterPageV09(runtime: CasperRuntime) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current.applicationContext
     val mode by runtime.preferences.assistantModeLevel.collectAsState(initial = AssistantModeLevel.ASK_ONLY)
     val pulseMinutes by runtime.preferences.assistantPulseMinutes.collectAsState(initial = 60)
     val dailyEnabled by runtime.preferences.dailyBriefEnabled.collectAsState(initial = true)
@@ -68,7 +70,7 @@ fun AssistantCenterPageV09(runtime: CasperRuntime) {
                             onClick = {
                                 scope.launch {
                                     runtime.preferences.setAssistantModeLevel(option)
-                                    AssistantScheduler.sync(runtimeContext(runtime), option.proactive, pulseMinutes, runImmediately = option.proactive)
+                                    AssistantScheduler.sync(context, option.proactive, pulseMinutes, runImmediately = option.proactive)
                                     message = "CASPER mode changed to ${option.label}."
                                 }
                             },
@@ -98,7 +100,7 @@ fun AssistantCenterPageV09(runtime: CasperRuntime) {
                         Button(onClick = {
                             scope.launch {
                                 runtime.preferences.setAssistantPulseMinutes(minutes)
-                                if (mode.proactive) AssistantScheduler.sync(runtimeContext(runtime), true, minutes)
+                                if (mode.proactive) AssistantScheduler.sync(context, true, minutes)
                             }
                         }, modifier = Modifier.height(44.dp)) {
                             Text(if (minutes < 60) "${minutes}M" else "${minutes / 60}H", fontSize = 9.sp)
@@ -113,7 +115,7 @@ fun AssistantCenterPageV09(runtime: CasperRuntime) {
                     Switch(checked = urgentAlerts, onCheckedChange = { scope.launch { runtime.preferences.setUrgentAssistantAlerts(it) } })
                 }
                 Button(
-                    onClick = { AssistantScheduler.runNow(runtimeContext(runtime)); message = "Assistant pulse queued." },
+                    onClick = { AssistantScheduler.runNow(context); message = "Assistant pulse queued." },
                     modifier = Modifier.fillMaxWidth().height(48.dp),
                 ) { Text("RUN PULSE NOW") }
             }
@@ -172,10 +174,6 @@ fun AssistantCenterPageV09(runtime: CasperRuntime) {
         Spacer(Modifier.height(18.dp))
     }
 }
-
-/** Runtime owns application context indirectly; this small helper avoids changing the public runtime API. */
-@Composable
-private fun runtimeContext(runtime: CasperRuntime) = androidx.compose.ui.platform.LocalContext.current.applicationContext
 
 private fun modeDescription(mode: AssistantModeLevel): String = when (mode) {
     AssistantModeLevel.OFF -> "Reason/read only. CASPER will not execute device or external write actions."
