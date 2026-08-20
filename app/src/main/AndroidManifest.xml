@@ -53,12 +53,19 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
             </intent-filter>
-            <!-- Provider browsers return only a short-lived OAuth handoff code here. -->
+            <!-- Generic CASPER Connect relay callback retained for Monday/Microsoft/future providers. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="casper" android:host="connect" android:path="/complete" />
+            </intent-filter>
+            <!-- Spotify mobile Authorization Code + PKCE callback. No client secret is embedded. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="casper-spotify" android:host="callback" />
             </intent-filter>
             <meta-data
                 android:name="android.app.shortcuts"
