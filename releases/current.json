@@ -1,8 +1,8 @@
 {
-  "tag": "v0.9.0",
-  "title": "CASPER v0.9 — Real Assistant",
-  "versionCode": 9,
-  "versionName": "0.9.0",
+  "tag": "v0.9.1",
+  "title": "CASPER v0.9.1 — Stability + Spotify + Accessibility",
+  "versionCode": 10,
+  "versionName": "0.9.1",
   "channel": "private-debug",
-  "notes": "docs/V0.9_RELEASE_NOTES.md"
+  "notes": "docs/V0.9.1_RELEASE_NOTES.md"
 }
