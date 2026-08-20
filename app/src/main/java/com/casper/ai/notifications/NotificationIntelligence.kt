@@ -6,10 +6,7 @@ import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
 
-/**
- * Fast, deterministic notification triage that runs without sending notification
- * content to any cloud model. The local CASPER brain can reason over the digest later.
- */
+/** Fast, deterministic notification triage that stays local and becomes richer in v0.9. */
 object NotificationIntelligence {
     data class Classification(
         val priority: String,
@@ -23,62 +20,36 @@ object NotificationIntelligence {
         val reasons = mutableListOf<String>()
 
         when (notification.category) {
-            Notification.CATEGORY_CALL, Notification.CATEGORY_ALARM -> {
-                score += 60
-                reasons += "call/alarm"
-            }
-            Notification.CATEGORY_REMINDER, Notification.CATEGORY_EVENT -> {
-                score += 35
-                reasons += "reminder/event"
-            }
-            Notification.CATEGORY_MESSAGE, Notification.CATEGORY_EMAIL -> {
-                score += 15
-                reasons += "message"
-            }
-            Notification.CATEGORY_ERROR -> {
-                score += 35
-                reasons += "error"
-            }
-            Notification.CATEGORY_PROMO, Notification.CATEGORY_RECOMMENDATION, Notification.CATEGORY_SOCIAL -> {
-                score -= 18
-                reasons += "promotional/social"
-            }
+            Notification.CATEGORY_CALL, Notification.CATEGORY_ALARM -> { score += 60; reasons += "call/alarm" }
+            Notification.CATEGORY_REMINDER, Notification.CATEGORY_EVENT -> { score += 38; reasons += "reminder/event" }
+            Notification.CATEGORY_MESSAGE, Notification.CATEGORY_EMAIL -> { score += 18; reasons += "human-message" }
+            Notification.CATEGORY_ERROR -> { score += 40; reasons += "error" }
+            Notification.CATEGORY_TRANSPORT -> { score += 8; reasons += "transport" }
+            Notification.CATEGORY_PROMO, Notification.CATEGORY_RECOMMENDATION, Notification.CATEGORY_SOCIAL -> { score -= 22; reasons += "promotional/social" }
         }
 
-        val urgentTerms = listOf(
-            "urgent", "asap", "emergency", "immediately", "fraud", "suspicious activity",
-            "account locked", "security alert", "declined", "payment failed", "past due",
-            "overdue", "interview", "cancelled", "canceled", "rescheduled", "starts in 10",
-            "starts in 5", "action required", "failed to", "delivery issue"
+        val criticalTerms = listOf(
+            "emergency", "fraud", "suspicious activity", "account locked", "security alert", "verification required",
+            "action required", "payment failed", "past due", "overdue", "cancelled", "canceled", "rescheduled",
+            "interview", "starts in 5", "starts in 10", "failed to", "delivery issue", "missed call",
         )
         val importantTerms = listOf(
-            "meeting", "appointment", "due today", "deadline", "offer", "application",
-            "reply", "missed call", "voicemail", "invoice", "receipt", "booking", "reservation"
+            "urgent", "asap", "immediately", "meeting", "appointment", "due today", "deadline", "offer",
+            "application", "reply", "voicemail", "invoice", "booking", "reservation", "check in", "boarding",
         )
-        urgentTerms.firstOrNull(text::contains)?.let {
-            score += 45
-            reasons += "keyword:$it"
-        }
-        importantTerms.firstOrNull(text::contains)?.let {
-            score += 20
-            reasons += "keyword:$it"
-        }
+        criticalTerms.firstOrNull(text::contains)?.let { score += 48; reasons += "critical:$it" }
+        importantTerms.firstOrNull(text::contains)?.let { score += 24; reasons += "important:$it" }
 
-        if (notification.flags and Notification.FLAG_ONGOING_EVENT != 0) {
-            score -= 15
-            reasons += "ongoing"
+        // Direct-reply-capable messages are more useful than passive app noise.
+        val hasReply = notification.actions.orEmpty().any { action ->
+            action.remoteInputs.orEmpty().any { it.allowFreeFormInput }
         }
-        if (notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) {
-            score -= 18
-            reasons += "group-summary"
-        }
+        if (hasReply) { score += 10; reasons += "reply-capable" }
+
+        if (notification.flags and Notification.FLAG_ONGOING_EVENT != 0) { score -= 15; reasons += "ongoing" }
+        if (notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) { score -= 18; reasons += "group-summary" }
         if (title.isNullOrBlank() && body.isNullOrBlank()) score -= 30
-
-        // These are infrastructure/system packages whose continuous notices are rarely urgent.
-        if (packageName in LOW_SIGNAL_PACKAGES) {
-            score -= 15
-            reasons += "low-signal-app"
-        }
+        if (packageName in LOW_SIGNAL_PACKAGES) { score -= 15; reasons += "low-signal-app" }
 
         val clamped = score.coerceIn(0, 100)
         val priority = when {
@@ -120,6 +91,21 @@ object NotificationIntelligence {
         row.body?.takeIf { it.isNotBlank() }?.let { append("\n${it.replace(Regex("\\s+"), " ").take(420)}") }
         append("\n${DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(row.postedAt))}")
         if (row.removedAt != null) append(" · no longer active")
+        actionHint(row)?.let { append("\nCASPER SUGGESTS: $it") }
+    }
+
+    fun actionHint(row: NotificationRow): String? {
+        if (row.removedAt != null || row.priority == "low") return null
+        val text = "${row.title.orEmpty()} ${row.body.orEmpty()}".lowercase(Locale.US)
+        return when {
+            listOf("security alert", "fraud", "suspicious", "account locked").any(text::contains) -> "Review this now; verify through the official app before acting on links."
+            listOf("meeting", "appointment", "interview", "rescheduled", "cancelled", "canceled").any(text::contains) -> "Check the timing against your calendar."
+            listOf("reply", "missed call", "voicemail").any(text::contains) || row.category == Notification.CATEGORY_MESSAGE -> "Consider replying if this person is waiting on you."
+            listOf("deadline", "due today", "overdue", "action required").any(text::contains) -> "Handle or schedule this before lower-priority notifications."
+            row.priority == "urgent" -> "Review this now."
+            row.priority == "high" -> "Review this before routine notifications."
+            else -> null
+        }
     }
 
     fun priorityRank(priority: String): Int = when (priority.lowercase(Locale.US)) {

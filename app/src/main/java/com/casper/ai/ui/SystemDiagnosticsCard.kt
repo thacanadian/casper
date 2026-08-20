@@ -5,6 +5,8 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.compose.foundation.BorderStroke
@@ -36,6 +38,7 @@ import com.casper.ai.core.CasperRuntime
 import com.casper.ai.google.GoogleSessionStore
 import com.casper.ai.memory.conversationHealth
 import com.casper.ai.presence.WakeWordModelManager
+import com.casper.ai.research.ResearchClient
 import com.casper.ai.security.SecretStore
 import com.casper.ai.services.CasperAccessibilityService
 
@@ -45,9 +48,7 @@ fun SystemDiagnosticsCard(runtime: CasperRuntime) {
     var refreshCounter by remember { mutableStateOf(0) }
     val modelPath by runtime.modelManager.modelPath.collectAsState()
 
-    val rows = remember(refreshCounter, modelPath) {
-        buildDiagnostics(context, runtime, modelPath)
-    }
+    val rows = remember(refreshCounter, modelPath) { buildDiagnostics(context, runtime, modelPath) }
     val ready = rows.count { it.ready }
 
     Card(
@@ -58,7 +59,7 @@ fun SystemDiagnosticsCard(runtime: CasperRuntime) {
     ) {
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("SYSTEM DIAGNOSTICS", color = CasperCyan, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
+                Text("SYSTEM DIAGNOSTICS // V0.9", color = CasperCyan, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
                 Text("$ready/${rows.size} READY", color = if (ready == rows.size) CasperCyan else PurpleDiagnostic, fontFamily = FontFamily.Monospace, fontSize = 9.sp)
             }
             rows.forEach { row ->
@@ -77,7 +78,7 @@ fun SystemDiagnosticsCard(runtime: CasperRuntime) {
                 }) { Text("BATTERY") }
             }
             Text(
-                "Optional account links can stay in SETUP without blocking the rest of CASPER. Use the Connections Hub for account authorization and this panel for troubleshooting.",
+                "Network means Android reports a validated internet connection; provider rows separately show whether CASPER has the credentials needed to use that service.",
                 color = TextMuted,
                 fontSize = 10.sp,
             )
@@ -91,6 +92,7 @@ private fun buildDiagnostics(context: Context, runtime: CasperRuntime, modelPath
     val secrets = SecretStore(context.applicationContext)
     val google = GoogleSessionStore(context.applicationContext)
     val config = ConnectionConfigStore(context.applicationContext)
+    val research = ResearchClient(secrets)
     val power = context.getSystemService(PowerManager::class.java)
     val notificationAccess = NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
     val accessibility = isAccessibilityEnabled(context)
@@ -100,24 +102,35 @@ private fun buildDiagnostics(context: Context, runtime: CasperRuntime, modelPath
     val voice = runtime.voice.voiceProfile()
     val mind = runtime.mind.health()
     val conversation = runtime.memory.conversationHealth()
+    val internet = validatedInternet(context)
 
     return listOf(
+        DiagnosticRow("Network", internet, if (internet) "Android reports validated internet access" else "No validated internet route reported by Android"),
+        DiagnosticRow("Live Web Search", research.hasSearchProvider(), if (research.hasSearchProvider()) "${research.searchProviderLabel()} search configured" else "Add Tavily or Brave in Connections → More Setup"),
         DiagnosticRow("CASPER Mind", true, "${mind.currentFacts} current facts · ${mind.entities} entities · ${mind.corrections} corrections · ${conversation.messagesLast24h} messages/24h"),
         DiagnosticRow("Microphone", mic, if (mic) "Wake / voice input permitted" else "Grant microphone permission"),
-        DiagnosticRow("CASPER Voice", voice != null, voice?.let { "${it.locale} · ${if (it.networkRequired) "network" else "local"} · ${it.voiceName}" } ?: "Android TTS initializing"),
-        DiagnosticRow("CASPER Presence overlay", overlay, if (overlay) "Floating conversation HUD permitted" else "Enable Draw over other apps"),
-        DiagnosticRow("Device Control", accessibility, if (accessibility) "Screen maps + semantic/gesture controls available" else "Enable CASPER Accessibility Service"),
-        DiagnosticRow("Notification Intelligence", notificationAccess, if (notificationAccess) "Capture, digest, dismiss, and supported direct replies available" else "Enable notification access"),
+        DiagnosticRow("CASPER Voice", voice != null, voice?.let { "${it.locale} · ${if (it.networkRequired) "network" else "local"} · ${it.preset} · ${it.voiceName}" } ?: "Android TTS initializing"),
+        DiagnosticRow("CASPER Presence overlay", overlay, if (overlay) "Commander listening/thinking/executing HUD permitted" else "Enable Draw over other apps"),
+        DiagnosticRow("Device Control", accessibility, if (accessibility) "Live screen maps + semantic/gesture controls available" else "Enable CASPER Accessibility Service"),
+        DiagnosticRow("Notification Intelligence", notificationAccess, if (notificationAccess) "Priority triage, digest, dismissal, action hints and supported direct replies available" else "Enable notification access"),
         DiagnosticRow("Wake core", WakeWordModelManager(context.applicationContext).isInstalled(), "Local `Casper` keyword model"),
         DiagnosticRow("Local reasoning core", !modelPath.isNullOrBlank(), if (modelPath.isNullOrBlank()) "Install Lite or Full local brain" else "${runtime.modelManager.modelSizeBytes() / (1024 * 1024)} MB installed"),
         DiagnosticRow("Google / Gmail", google.hasFullCapability(), if (google.hasFullCapability()) google.session()?.accountEmail.orEmpty() else if (google.hasReadAccess()) "Reconnect to approve current scopes" else "Connect from Connections Hub"),
-        DiagnosticRow("GitHub", secrets.has(SecretStore.GITHUB_TOKEN), if (secrets.has(SecretStore.GITHUB_TOKEN)) "Encrypted OAuth/PAT token available" else if (config.githubClientId.isNotBlank()) "OAuth app ready · tap Connect" else "Provision OAuth Client ID or use advanced PAT"),
-        DiagnosticRow("Monday.com", secrets.has(SecretStore.MONDAY_API_TOKEN), if (secrets.has(SecretStore.MONDAY_API_TOKEN)) "Encrypted connection token available" else "Connect from Connections Hub"),
-        DiagnosticRow("OAuth Relay", config.oauthBrokerBaseUrl.startsWith("https://"), if (config.oauthBrokerBaseUrl.startsWith("https://")) "Broker ready for secret-backed providers" else "Optional · needed for Monday OAuth / Microsoft / Spotify"),
-        DiagnosticRow("Microsoft 365", secrets.has(SecretStore.MICROSOFT_ACCESS_TOKEN), "Optional account link"),
-        DiagnosticRow("Spotify", secrets.has(SecretStore.SPOTIFY_ACCESS_TOKEN), "Optional account link"),
+        DiagnosticRow("GitHub", secrets.has(SecretStore.GITHUB_TOKEN), if (secrets.has(SecretStore.GITHUB_TOKEN)) "Encrypted OAuth token available" else "CASPER OAuth app is pre-provisioned · tap Connect"),
+        DiagnosticRow("Monday.com", secrets.has(SecretStore.MONDAY_API_TOKEN), if (secrets.has(SecretStore.MONDAY_API_TOKEN)) "Encrypted connection token available" else "Connect/token setup required"),
+        DiagnosticRow("OAuth Relay", config.oauthBrokerBaseUrl.startsWith("https://"), if (config.oauthBrokerBaseUrl.startsWith("https://")) "Broker ready for secret-backed providers" else "Needed for final Monday OAuth / Microsoft / Spotify sign-in"),
+        DiagnosticRow("Microsoft 365", secrets.has(SecretStore.MICROSOFT_ACCESS_TOKEN), if (config.microsoftClientId.isNotBlank()) "Client ID configured · authorization still pending" else "Optional account link"),
+        DiagnosticRow("Spotify", secrets.has(SecretStore.SPOTIFY_ACCESS_TOKEN), if (config.spotifyClientId.isNotBlank()) "Client ID configured · authorization still pending" else "Optional account link"),
         DiagnosticRow("Battery exemption", batteryExempt, if (batteryExempt) "Android is not optimizing CASPER" else "Optional · test background reliability first"),
     )
+}
+
+private fun validatedInternet(context: Context): Boolean {
+    val manager = context.getSystemService(ConnectivityManager::class.java) ?: return false
+    val network = manager.activeNetwork ?: return false
+    val capabilities = manager.getNetworkCapabilities(network) ?: return false
+    return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+        capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
 }
 
 private fun isAccessibilityEnabled(context: Context): Boolean {

@@ -70,9 +70,7 @@ class GitHubClient(private val secrets: SecretStore) {
         require(file.optString("type") == "file") { "GitHub path is not a file." }
         val encoding = file.optString("encoding")
         val content = file.optString("content").replace("\n", "")
-        val decoded = if (encoding == "base64") {
-            String(Base64.getDecoder().decode(content), StandardCharsets.UTF_8)
-        } else content
+        val decoded = if (encoding == "base64") String(Base64.getDecoder().decode(content), StandardCharsets.UTF_8) else content
         buildString {
             append("GITHUB FILE\nRepository: $repo\nPath: ${file.optString("path")}\nSHA: ${file.optString("sha")}\n")
             file.optString("html_url").takeIf(String::isNotBlank)?.let { append("URL: $it\n") }
@@ -122,12 +120,11 @@ class GitHubClient(private val secrets: SecretStore) {
 
     private fun getObject(path: String): JSONObject = requestObject("GET", path)
     private fun getArray(path: String): JSONArray = JSONArray(request("GET", path))
-
     private fun requestObject(method: String, path: String, body: JSONObject? = null): JSONObject = JSONObject(request(method, path, body))
 
     private fun request(method: String, path: String, body: JSONObject? = null): String {
         val token = secrets.get(SecretStore.GITHUB_TOKEN)
-            ?: error("GitHub is not configured. Add a fine-grained personal access token in CASPER Settings → Work Graph.")
+            ?: error("GitHub is not connected. Open CASPER HUB → Connections → GitHub and tap Connect.")
         val connection = (URL("$API${if (path.startsWith('/')) path else "/$path"}").openConnection() as HttpURLConnection).apply {
             requestMethod = method
             connectTimeout = 15_000
@@ -135,7 +132,7 @@ class GitHubClient(private val secrets: SecretStore) {
             setRequestProperty("Authorization", "Bearer $token")
             setRequestProperty("Accept", "application/vnd.github+json")
             setRequestProperty("X-GitHub-Api-Version", API_VERSION)
-            setRequestProperty("User-Agent", "CASPER-Android/0.5")
+            setRequestProperty("User-Agent", "CASPER-Android/0.9")
             if (body != null) {
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json; charset=UTF-8")
@@ -148,16 +145,14 @@ class GitHubClient(private val secrets: SecretStore) {
             val response = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
             check(status in 200..299) {
                 when (status) {
-                    401 -> "GitHub rejected the token. Replace it in CASPER Settings → Work Graph."
-                    403 -> "GitHub denied this operation. The fine-grained token may not have permission for this repository/action. ${response.take(350)}"
-                    404 -> "GitHub resource was not found or the token cannot see it. ${response.take(300)}"
+                    401 -> "GitHub authorization expired or was revoked. Open HUB → Connections → GitHub, disconnect, then Connect again."
+                    403 -> "GitHub denied this operation. The connected account/token may not have permission for this repository/action. ${response.take(350)}"
+                    404 -> "GitHub resource was not found or the connected account cannot see it. ${response.take(300)}"
                     else -> "GitHub returned HTTP $status: ${response.take(500)}"
                 }
             }
             return response
-        } finally {
-            connection.disconnect()
-        }
+        } finally { connection.disconnect() }
     }
 
     companion object {

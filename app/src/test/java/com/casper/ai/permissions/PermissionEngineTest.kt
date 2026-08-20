@@ -1,5 +1,6 @@
 package com.casper.ai.permissions
 
+import com.casper.ai.settings.AssistantModeLevel
 import com.casper.ai.tools.ToolCall
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -9,20 +10,40 @@ class PermissionEngineTest {
     private val engine = PermissionEngine()
 
     @Test
-    fun readOnlyAndLowRiskAreAutomatic() {
+    fun readOnlyAndLowRiskAreAutomaticInAskOnly() {
+        engine.setAssistantMode(AssistantModeLevel.ASK_ONLY)
         assertTrue(engine.evaluate(ToolCall("read", risk = ActionRisk.READ_ONLY)) is PermissionDecision.Allow)
         assertTrue(engine.evaluate(ToolCall("open", risk = ActionRisk.LOW)) is PermissionDecision.Allow)
     }
 
     @Test
-    fun writesSensitiveAndDestructiveNeedConfirmation() {
+    fun writesSensitiveAndDestructiveNeedConfirmationInAssistant() {
+        engine.setAssistantMode(AssistantModeLevel.ASSISTANT)
         assertTrue(engine.evaluate(ToolCall("write", risk = ActionRisk.WRITE)) is PermissionDecision.Confirm)
         assertTrue(engine.evaluate(ToolCall("send", risk = ActionRisk.SENSITIVE)) is PermissionDecision.Confirm)
         assertTrue(engine.evaluate(ToolCall("delete", risk = ActionRisk.DESTRUCTIVE)) is PermissionDecision.Confirm)
     }
 
     @Test
+    fun autonomousAllowsOrdinaryWriteButKeepsHardBoundaries() {
+        engine.setAssistantMode(AssistantModeLevel.AUTONOMOUS)
+        assertTrue(engine.evaluate(ToolCall("write", risk = ActionRisk.WRITE)) is PermissionDecision.Allow)
+        assertTrue(engine.evaluate(ToolCall("send", risk = ActionRisk.SENSITIVE)) is PermissionDecision.Confirm)
+        assertTrue(engine.evaluate(ToolCall("delete", risk = ActionRisk.DESTRUCTIVE)) is PermissionDecision.Confirm)
+        assertTrue(engine.evaluate(ToolCall("money", risk = ActionRisk.FINANCIAL)) is PermissionDecision.Deny)
+    }
+
+    @Test
+    fun offKeepsReadOnlyReasoningButBlocksActionTools() {
+        engine.setAssistantMode(AssistantModeLevel.OFF)
+        assertTrue(engine.evaluate(ToolCall("read", risk = ActionRisk.READ_ONLY)) is PermissionDecision.Allow)
+        assertTrue(engine.evaluate(ToolCall("open", risk = ActionRisk.LOW)) is PermissionDecision.Deny)
+        assertTrue(engine.evaluate(ToolCall("write", risk = ActionRisk.WRITE)) is PermissionDecision.Deny)
+    }
+
+    @Test
     fun financialWritesStayDeniedEvenAfterConfirmation() {
+        engine.setAssistantMode(AssistantModeLevel.AUTONOMOUS)
         assertTrue(engine.evaluate(ToolCall("money", risk = ActionRisk.FINANCIAL)) is PermissionDecision.Deny)
         assertTrue(engine.evaluate(ToolCall("money", risk = ActionRisk.FINANCIAL), explicitlyConfirmed = true) is PermissionDecision.Deny)
     }

@@ -17,7 +17,7 @@ import com.casper.ai.connections.OAuthBrokerManager
 import com.casper.ai.mind.FactExtractor
 import com.casper.ai.presence.CasperPresenceService
 import com.casper.ai.security.SecretStore
-import com.casper.ai.ui.CasperAppV08
+import com.casper.ai.ui.CasperAppV09
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -60,7 +60,7 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            CasperAppV08(
+            CasperAppV09(
                 runtime = runtime,
                 openBriefingRequest = openBriefingRequest,
                 openConnectionsRequest = openConnectionsRequest,
@@ -104,9 +104,8 @@ class MainActivity : ComponentActivity() {
             manualWakeRequested = true
             intent.removeExtra(EXTRA_MANUAL_WAKE)
         }
-        if (intent.action == ACTION_PREVIEW_VOICE) {
-            voicePreviewRequested = true
-        }
+        if (intent.action == ACTION_PREVIEW_VOICE) voicePreviewRequested = true
+
         val shared = when (intent.action) {
             Intent.ACTION_SEND -> intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
             Intent.ACTION_PROCESS_TEXT -> intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString()
@@ -116,11 +115,7 @@ class MainActivity : ComponentActivity() {
             val clipped = shared.take(MAX_SHARED_TEXT_CHARS)
             if (FactExtractor.looksSensitive(clipped)) {
                 runtime.memory.logActivity("android_share_privacy", "Blocked credential-like shared content from CASPER memory", "protected")
-                Toast.makeText(
-                    this,
-                    "CASPER detected credential-like content and did not save it to memory.",
-                    Toast.LENGTH_LONG,
-                ).show()
+                Toast.makeText(this, "CASPER detected credential-like content and did not save it to memory.", Toast.LENGTH_LONG).show()
             } else {
                 runtime.memory.addMemory(
                     content = "User just shared this with CASPER from Android: $clipped",
@@ -168,14 +163,12 @@ class MainActivity : ComponentActivity() {
                 manualWakeRequested = false
                 ContextCompat.startForegroundService(
                     this@MainActivity,
-                    Intent(this@MainActivity, CasperPresenceService::class.java)
-                        .setAction(CasperPresenceService.ACTION_MANUAL_WAKE),
+                    Intent(this@MainActivity, CasperPresenceService::class.java).setAction(CasperPresenceService.ACTION_MANUAL_WAKE),
                 )
             } else if (runtime.preferences.isWakeWordEnabled()) {
                 ContextCompat.startForegroundService(
                     this@MainActivity,
-                    Intent(this@MainActivity, CasperPresenceService::class.java)
-                        .setAction(CasperPresenceService.ACTION_START),
+                    Intent(this@MainActivity, CasperPresenceService::class.java).setAction(CasperPresenceService.ACTION_START),
                 )
             }
         }
@@ -185,7 +178,7 @@ class MainActivity : ComponentActivity() {
         if (!voicePreviewRequested) return
         voicePreviewRequested = false
         runtime.voice.previewVoice()
-        runtime.memory.logActivity("voice_preview", "Played CASPER Commander voice preview", "ok")
+        runtime.memory.logActivity("voice_preview", "Played CASPER v0.9 voice preview", "ok")
     }
 
     private fun Uri.isCasperConnectionCallback(): Boolean =

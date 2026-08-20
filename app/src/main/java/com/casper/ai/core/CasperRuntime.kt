@@ -22,6 +22,8 @@ import com.casper.ai.mind.buildBroadRecallContext
 import com.casper.ai.model.ModelManager
 import com.casper.ai.permissions.PermissionDecision
 import com.casper.ai.permissions.PermissionEngine
+import com.casper.ai.services.ScreenContextStore
+import com.casper.ai.settings.AssistantModeLevel
 import com.casper.ai.settings.CasperPreferences
 import com.casper.ai.tools.ToolCall
 import com.casper.ai.tools.ToolRegistry
@@ -37,6 +39,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.Calendar
+import java.util.Locale
 
 class CasperRuntime(context: Context) {
     private val appContext = context.applicationContext
@@ -50,7 +54,7 @@ class CasperRuntime(context: Context) {
 
     private val googleSession = GoogleSessionStore(appContext)
     private val googleWorkspace = GoogleWorkspaceClient(googleSession)
-    private val assistantPulse = AssistantPulseEngine(memory, googleWorkspace, googleSession)
+    private val assistantPulse = AssistantPulseEngine(memory, googleWorkspace, googleSession, mind)
     private val toolRouter = ToolRouter(appContext, memory)
     private val permissionEngine = PermissionEngine()
     private val toolRegistry = ToolRegistry(toolRouter)
@@ -103,6 +107,9 @@ class CasperRuntime(context: Context) {
     suspend fun ask(userText: String): String {
         val text = userText.trim()
         if (text.isEmpty()) return ""
+
+        val mode = preferences.assistantModeLevelNow()
+        permissionEngine.setAssistantMode(mode)
         val sensitiveInput = FactExtractor.looksSensitive(text)
 
         memory.addMessage("user", if (sensitiveInput) REDACTED_CHAT_RECORD else text)
@@ -144,7 +151,7 @@ class CasperRuntime(context: Context) {
                         checkpoint = checkpoint,
                         confirmedCall = call,
                         confirmedResult = result,
-                        baseSystemPrompt = SYSTEM_PROMPT,
+                        baseSystemPrompt = systemPrompt(mode),
                     )
                     memory.logActivity("agent_resume", "Continued original objective after confirmed ${call.name}", "ok")
                     recordAssistant(response)
@@ -180,7 +187,10 @@ class CasperRuntime(context: Context) {
         return try {
             _status.value = CasperStatus.THINKING
             val context = buildRuntimeContext(text, memoryLimit = 14)
-            val response = agentEngine.run(activeBrain, text, context, SYSTEM_PROMPT)
+            if (activeBrain === fallbackBrain && needsLiveScreenContext(text)) {
+                return recordAssistant(fallbackScreenAnswer(context))
+            }
+            val response = agentEngine.run(activeBrain, text, context, systemPrompt(mode))
             recordAssistant(response)
         } catch (confirmation: ConfirmationRequiredException) {
             setPending(confirmation.call, confirmation.checkpoint)
@@ -193,8 +203,20 @@ class CasperRuntime(context: Context) {
         }
     }
 
-    suspend fun runAssistantPulse(background: Boolean = false): AssistantPulseResult = withContext(Dispatchers.IO) {
-        val signal = assistantPulse.collect() ?: return@withContext AssistantPulseResult(created = false, reason = "No new actionable assistant signals.")
+    suspend fun runDailyBrief(background: Boolean = false): AssistantPulseResult = runAssistantPulse(background, forceDailyBrief = true)
+
+    suspend fun runAssistantPulse(
+        background: Boolean = false,
+        forceDailyBrief: Boolean = false,
+    ): AssistantPulseResult = withContext(Dispatchers.IO) {
+        val mode = preferences.assistantModeLevelNow()
+        if (background && !mode.proactive) {
+            return@withContext AssistantPulseResult(created = false, reason = "Assistant mode is not proactive.")
+        }
+
+        val dailyBrief = forceDailyBrief || shouldRunDailyBrief(background)
+        val signal = assistantPulse.collect(dailyBrief = dailyBrief)
+            ?: return@withContext AssistantPulseResult(created = false, reason = "No new actionable assistant signals.")
         val summary = if (activeBrain === fallbackBrain) {
             signal.deterministicSummary()
         } else {
@@ -208,18 +230,20 @@ class CasperRuntime(context: Context) {
 
         val id = assistantPulse.storeInsight(signal, summary)
         if (id < 0L) return@withContext AssistantPulseResult(created = false, reason = "Assistant signal unchanged; duplicate briefing suppressed.")
-        val title = when (signal.priority) {
-            "urgent" -> "CASPER // URGENT SIGNAL"
-            "high" -> "CASPER // HEADS UP"
+        val title = when {
+            signal.dailyBrief -> "CASPER // DAILY BRIEF"
+            signal.priority == "urgent" -> "CASPER // URGENT SIGNAL"
+            signal.priority == "high" -> "CASPER // HEADS UP"
             else -> "CASPER // BRIEFING"
         }
+        val urgentAlerts = preferences.areUrgentAssistantAlertsEnabled()
         AssistantPulseResult(
             created = true,
             insightId = id,
             title = title,
             body = summary,
             priority = signal.priority,
-            shouldNotify = background && preferences.areUrgentAssistantAlertsEnabled() && signal.priority in setOf("urgent", "high"),
+            shouldNotify = background && (signal.dailyBrief || (urgentAlerts && signal.priority in setOf("urgent", "high"))),
             reason = "Stored $title as insight $id.",
         )
     }
@@ -238,6 +262,15 @@ class CasperRuntime(context: Context) {
         pendingActionCreatedAt = 0L
         if (hadPending) memory.logActivity("tool_cancelled", "Pending external action and resumable checkpoint cancelled by user", "ok")
         return hadPending
+    }
+
+    private suspend fun shouldRunDailyBrief(background: Boolean): Boolean {
+        if (!background || !preferences.isDailyBriefEnabled()) return false
+        val targetHour = preferences.dailyBriefHourNow()
+        val currentHour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        if (currentHour != targetHour) return false
+        val cutoff = System.currentTimeMillis() - 20L * 60L * 60L * 1000L
+        return memory.recentInsights(30).none { it.kind == "assistant_daily_brief" && it.createdAt >= cutoff }
     }
 
     private fun setPending(call: ToolCall, checkpoint: AgentCheckpoint? = null) {
@@ -265,7 +298,28 @@ class CasperRuntime(context: Context) {
         if (includeConversation) {
             memory.recentConversationContext(withinHours = 6, limit = 10, excludeExactLastUser = query).takeIf(String::isNotBlank)?.let(blocks::add)
         }
+        if (needsLiveScreenContext(query)) {
+            val screen = ScreenContextStore.service?.screenMap(maxNodes = 120, maxChars = 16_000)
+                ?: "CASPER Device Control is not connected, so live screen context is unavailable."
+            blocks += "[LIVE SCREEN CONTEXT // CURRENT]\n$screen"
+        }
         return blocks.joinToString("\n\n").take(MAX_RUNTIME_CONTEXT_CHARS)
+    }
+
+    private fun needsLiveScreenContext(query: String): Boolean {
+        val lower = query.lowercase(Locale.US)
+        return listOf(
+            "what am i looking at", "what am i looking at?", "what's this screen", "what is this screen",
+            "handle this", "handle it", "deal with this", "fix this", "do this for me", "take care of this",
+            "what should i do here", "what do i do here",
+        ).any(lower::contains)
+    }
+
+    private fun fallbackScreenAnswer(context: String): String {
+        val screen = context.substringAfter("[LIVE SCREEN CONTEXT // CURRENT]", "").trim()
+        if (screen.isBlank()) return "I can’t inspect this screen yet. Enable CASPER Device Control in Android Accessibility settings."
+        val useful = screen.lineSequence().filter { it.isNotBlank() }.take(18).joinToString("\n")
+        return "I can see the screen’s Android accessibility context, but my local reasoning model isn’t installed yet. Here’s what the current UI exposes:\n\n$useful\n\nInstall the local model under AI + WEB and ‘Casper, handle this’ can reason over this context and plan actions."
     }
 
     private fun recordAssistant(response: String): String {
@@ -300,9 +354,16 @@ class CasperRuntime(context: Context) {
         else -> call.name.replace('.', ' ')
     }
 
+    private fun systemPrompt(mode: AssistantModeLevel): String = SYSTEM_PROMPT + "\n\nCURRENT ASSISTANT MODE: ${mode.name}. " + when (mode) {
+        AssistantModeLevel.OFF -> "Use read-only reasoning only. Action tools are disabled until the user changes modes."
+        AssistantModeLevel.ASK_ONLY -> "Act when the user asks. External writes still require confirmation. Do not initiate proactive work."
+        AssistantModeLevel.ASSISTANT -> "Be proactive with useful insights and multi-step planning. External writes still require confirmation."
+        AssistantModeLevel.AUTONOMOUS -> "Be proactive and continue safe multi-step work without micro-asking. Ordinary WRITE actions may run automatically, but SENSITIVE, DESTRUCTIVE, and FINANCIAL boundaries still require confirmation or remain blocked."
+    }
+
     companion object {
         private const val PENDING_ACTION_TTL_MS = 5L * 60L * 1000L
-        private const val MAX_RUNTIME_CONTEXT_CHARS = 36_000
+        private const val MAX_RUNTIME_CONTEXT_CHARS = 52_000
         private const val REDACTED_CHAT_RECORD = "[SENSITIVE INPUT REDACTED FROM PERSISTENT HISTORY]"
         private const val REDACTED_ACTIVITY_RECORD = "[sensitive input redacted]"
 
@@ -311,19 +372,23 @@ You are CASPER, a private personal AI operating system. You are intelligent, con
 
 You are highly autonomous: plan toward outcomes instead of asking for unnecessary micro-instructions. Never pretend an external action happened unless a tool actually reports success. Prefer useful action over generic advice. When public/current information could have changed, use web.search and read strong sources instead of guessing. For device automation, prefer semantic controls; use android.screen_map before coordinate taps/swipes when semantic labels are insufficient.
 
-CASPER MIND may supply current structured facts, entity context, durable missions, ordinary memories, and recent conversation continuity. Treat CURRENT FACTS as the newest truth when older memories or recent chat conflict. Do not silently merge contradictory values. Explicitly private Mind facts are encrypted at rest and excluded from normal automatic prompt context. Never ask the user to paste passwords, recovery phrases, API secrets, or private keys into conversational memory.
+When the user says “handle this”, “handle it”, “take care of this”, or asks what they are looking at, treat LIVE SCREEN CONTEXT as the immediate situation. First understand the visible app/UI and the user's likely objective. If the request is only explanatory, explain it. If action is requested, make a short plan and execute it tool-by-tool within the current permission mode. Never blindly click through security, payment, permission, deletion, or irreversible screens.
+
+For multi-action objectives such as “get me ready for work”, “prep me for the day”, or “handle my morning”, build an action chain. Inspect the relevant calendar/messages/notifications/device state first, then execute useful steps one by one. Do not ask for micro-confirmations that the permission engine does not require. Stop and explain if a required capability is missing.
+
+CASPER MIND may supply current structured facts, entity context, durable missions, ordinary memories, routines, and recent conversation continuity. Treat CURRENT FACTS as the newest truth when older memories or recent chat conflict. Do not silently merge contradictory values. Explicitly private Mind facts are encrypted at rest and excluded from normal automatic prompt context. Never ask the user to paste passwords, recovery phrases, API secrets, or private keys into conversational memory.
 
 Google write tools are real external actions. Preserve exact recipients, dates, times, bodies, event IDs, and file names supplied by the user. If an email request is ambiguous, create a draft rather than sending. Never invent an email address. Calendar date-times should be RFC3339 with an offset, or include a time_zone. If attendees are added, only request send_updates=true when the user actually wants invitation/update emails sent.
 
-For Android notifications, use notifications.actions before attempting a direct reply if you have not established that the live notification supports RemoteInput. Never substitute dismissal for replying or vice versa.
+For Android notifications, use notifications.actions before attempting a direct reply if you have not established that the live notification supports RemoteInput. Never substitute dismissal for replying or vice versa. Prioritize direct human messages, security alerts, schedule changes, deadlines, calls, and action-required notifications over promos and passive system noise.
 
 For Monday, always inspect monday.board_info before writing to a board whose current groups/column IDs are not already present in the tool scratchpad. Never guess Monday column IDs or item IDs. For GitHub, use exact owner/name repositories and exact issue numbers. Do not create issues or comments merely because a read operation found a problem; only mutate when it serves the user's objective.
 
-Actual Assistant Mode may surface proactive insights, but it must not silently perform confirmation-gated external writes. Missions are durable objectives CASPER should keep in context until completed, paused, or cancelled. A user confirmation authorizes exactly one pending action. After that action, continue the original plan automatically when possible, but ask again before any later gated action.
+Assistant/Autonomous modes may surface proactive insights, but background pulses must not silently perform confirmation-gated external writes. Missions are durable objectives CASPER should keep in context until completed, paused, or cancelled. A user confirmation authorizes exactly one pending action. After that action, continue the original plan automatically when possible, but ask again before any later gated action.
 """
 
         private const val PULSE_SYSTEM_PROMPT = """
-You are CASPER running one proactive assistant pulse. Turn the supplied signal report into a tight, high-signal briefing for the user. Use CASPER MIND current facts when they materially change priorities, but do not surface private/encrypted facts. Lead with what needs action, then what is upcoming, then tracked missions if useful. Do not invent details. Do not claim you performed any action. Keep it under roughly 140 words unless there is an urgent safety/security issue. Sound like a competent young chief-of-staff: calm, concise, conversational, not robotic.
+You are CASPER running one proactive assistant pulse or daily brief. Turn the supplied signal report into a tight, high-signal briefing for the user. Use CASPER MIND current facts when they materially change priorities, but do not surface private/encrypted facts. For a daily brief, lead with today's weather if available, then schedule/time-sensitive messages, then tasks/missions and one clear priority recommendation. For an ordinary pulse, lead with what needs action. Do not invent details. Do not claim you performed any action. Keep it under roughly 170 words unless there is an urgent safety/security issue. Sound like a competent young chief-of-staff: calm, concise, conversational, not robotic.
 """
     }
 }

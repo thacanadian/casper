@@ -1,0 +1,200 @@
+package com.casper.ai.ui
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.casper.ai.connections.ConnectionConfigStore
+import com.casper.ai.core.CasperRuntime
+import com.casper.ai.research.ResearchClient
+import com.casper.ai.security.SecretStore
+
+private enum class ConnectionsModeV09 { ACCOUNTS, SETUP }
+
+/** Additive v0.9 wrapper: the entire v0.7/v0.8 Connections page remains untouched underneath. */
+@Composable
+fun ConnectionsPageV09(runtime: CasperRuntime) {
+    var mode by remember { mutableStateOf(ConnectionsModeV09.ACCOUNTS) }
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 7.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            ConnectionModeButton("ACCOUNTS", mode == ConnectionsModeV09.ACCOUNTS, Modifier.weight(1f)) { mode = ConnectionsModeV09.ACCOUNTS }
+            ConnectionModeButton("MORE SETUP", mode == ConnectionsModeV09.SETUP, Modifier.weight(1f)) { mode = ConnectionsModeV09.SETUP }
+        }
+        when (mode) {
+            ConnectionsModeV09.ACCOUNTS -> ConnectionsPage(runtime)
+            ConnectionsModeV09.SETUP -> ConnectionsExpansionPageV09(runtime)
+        }
+    }
+}
+
+@Composable
+private fun ConnectionModeButton(label: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    Button(
+        onClick = onClick,
+        modifier = modifier.height(44.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = if (selected) CasperPurple else PanelBlack,
+            contentColor = if (selected) Color.White else TextMuted,
+        ),
+        border = if (selected) null else BorderStroke(1.dp, PanelEdge),
+        shape = RoundedCornerShape(9.dp),
+    ) { Text(label, fontFamily = FontFamily.Monospace, fontSize = 9.sp) }
+}
+
+@Composable
+private fun ConnectionsExpansionPageV09(runtime: CasperRuntime) {
+    val context = LocalContext.current.applicationContext
+    val config = remember { ConnectionConfigStore(context) }
+    val secrets = remember { SecretStore(context) }
+    val research = remember { ResearchClient(secrets) }
+    var microsoftId by remember { mutableStateOf(config.microsoftClientId) }
+    var spotifyId by remember { mutableStateOf(config.spotifyClientId) }
+    var tavilyKey by remember { mutableStateOf("") }
+    var status by remember { mutableStateOf("") }
+    var revision by remember { mutableStateOf(0) }
+
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text("CONNECTION SETUP // V0.9", color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Text("Public app IDs can live here. Secrets remain encrypted in the same Android Keystore vault used by earlier CASPER versions.", color = TextMuted, fontSize = 11.sp, lineHeight = 16.sp)
+
+        SetupCardV09("MICROSOFT 365 / TEAMS", if (config.microsoftClientId.isBlank()) "Needs public Client ID" else "Client ID configured") {
+            OutlinedTextField(
+                value = microsoftId,
+                onValueChange = { microsoftId = it },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                label = { Text("Microsoft Application (client) ID") },
+                supportingText = { Text("Public identifier. Access tokens still come from OAuth and remain encrypted.") },
+            )
+            Button(onClick = {
+                config.microsoftClientId = microsoftId
+                revision++
+                status = if (microsoftId.isBlank()) "Microsoft Client ID removed." else "Microsoft Client ID saved."
+            }) { Text("SAVE MICROSOFT ID") }
+        }
+
+        SetupCardV09("SPOTIFY", if (config.spotifyClientId.isBlank()) "Needs public Client ID" else "Client ID configured") {
+            OutlinedTextField(
+                value = spotifyId,
+                onValueChange = { spotifyId = it },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                label = { Text("Spotify Client ID") },
+                supportingText = { Text("Public identifier. Do not put the Spotify Client Secret in the Android app.") },
+            )
+            Button(onClick = {
+                config.spotifyClientId = spotifyId
+                revision++
+                status = if (spotifyId.isBlank()) "Spotify Client ID removed." else "Spotify Client ID saved."
+            }) { Text("SAVE SPOTIFY ID") }
+        }
+
+        SetupCardV09("LIVE WEB SEARCH", "Active provider: ${research.searchProviderLabel()}") {
+            Text("Tavily is preferred when configured; an existing Brave key remains intact and works as fallback.", color = TextMuted, fontSize = 11.sp, lineHeight = 16.sp)
+            OutlinedTextField(
+                value = tavilyKey,
+                onValueChange = { tavilyKey = it },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                label = { Text("Tavily API key") },
+                visualTransformation = PasswordVisualTransformation(),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                Button(onClick = {
+                    val clean = tavilyKey.trim()
+                    if (clean.isBlank()) status = "Paste a Tavily key first."
+                    else {
+                        research.saveTavilyKey(clean)
+                        tavilyKey = ""
+                        revision++
+                        runtime.memory.logActivity("connection_tavily", "Tavily search key saved in Android Keystore", "ok")
+                        status = "Tavily enabled for live web search."
+                    }
+                }) { Text("SAVE TAVILY") }
+                if (secrets.has(SecretStore.TAVILY_SEARCH_KEY)) {
+                    Button(onClick = {
+                        research.removeTavilyKey()
+                        revision++
+                        status = "Tavily removed. Brave will be used if its existing key is still configured."
+                    }) { Text("REMOVE") }
+                }
+            }
+        }
+
+        SetupCardV09("CASPER CONNECT RELAY", if (config.oauthBrokerBaseUrl.startsWith("https://")) "Relay configured" else "Relay deployment still required") {
+            Text(
+                "Monday OAuth, Microsoft and Spotify already have the Android-side handoff architecture. Their one-tap sign-in becomes active once the private HTTPS relay/provider registrations are deployed.",
+                color = TextMuted,
+                fontSize = 11.sp,
+                lineHeight = 16.sp,
+            )
+        }
+
+        SetupCardV09("NEXT CONNECTIONS", "Designed into the expansion queue") {
+            ConnectionRoadmapRow("Slack", "Messages, channels, work alerts")
+            ConnectionRoadmapRow("Notion", "Docs, knowledge, project context")
+            ConnectionRoadmapRow("Samsung SmartThings", "Home/device automation")
+            ConnectionRoadmapRow("Home Assistant", "Private smart-home control")
+            ConnectionRoadmapRow("Canva", "Design/project workflows")
+            Text("These are surfaced as roadmap targets, not fake Connected buttons. CASPER will only mark a provider connected after a real authorization/token test succeeds.", color = TextMuted, fontSize = 10.sp, lineHeight = 15.sp)
+        }
+
+        if (status.isNotBlank()) Text(status, color = CasperCyan, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
+        Text("CONFIG REV // $revision", color = TextMuted, fontFamily = FontFamily.Monospace, fontSize = 8.sp)
+        Spacer(Modifier.height(18.dp))
+    }
+}
+
+@Composable
+private fun SetupCardV09(title: String, status: String, content: @Composable () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = PanelBlack),
+        border = BorderStroke(1.dp, PanelEdge),
+        shape = RoundedCornerShape(12.dp),
+    ) {
+        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(title, color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+            Text(status, color = CasperPurple, fontFamily = FontFamily.Monospace, fontSize = 9.sp)
+            content()
+        }
+    }
+}
+
+@Composable
+private fun ConnectionRoadmapRow(name: String, use: String) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(name, color = TextPrimary, fontSize = 11.sp)
+        Text(use, color = TextMuted, fontSize = 10.sp)
+    }
+}
