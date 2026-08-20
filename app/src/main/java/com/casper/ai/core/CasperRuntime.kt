@@ -7,6 +7,7 @@ import com.casper.ai.agent.ConfirmationRequiredException
 import com.casper.ai.ai.CasperBrain
 import com.casper.ai.ai.FallbackBrain
 import com.casper.ai.ai.LiteRtBrain
+import com.casper.ai.ai.SafeAnswerEngine
 import com.casper.ai.assistant.AssistantPulseEngine
 import com.casper.ai.assistant.AssistantPulseResult
 import com.casper.ai.assistant.AssistantScheduler
@@ -61,39 +62,62 @@ class CasperRuntime(context: Context) {
     private val agentEngine = AgentEngine(toolRegistry, permissionEngine)
 
     private val fallbackBrain = FallbackBrain()
+    private val safeAnswer = SafeAnswerEngine(appContext)
     private val liteRtBrain = LiteRtBrain(appContext)
     private var activeBrain: CasperBrain = fallbackBrain
     private var pendingAction: ToolCall? = null
     private var pendingCheckpoint: AgentCheckpoint? = null
     private var pendingActionCreatedAt: Long = 0L
 
+    private val brainSafetyPrefs = appContext.getSharedPreferences(BRAIN_SAFETY_PREFS, Context.MODE_PRIVATE)
+    private val forceSafeForThisBoot = brainSafetyPrefs.getBoolean(KEY_NATIVE_ATTEMPT_ACTIVE, false)
+
     private val _status = MutableStateFlow(CasperStatus.IDLE)
     val status: StateFlow<CasperStatus> = _status.asStateFlow()
 
-    private val _modelLabel = MutableStateFlow("Fallback Core")
+    private val _modelLabel = MutableStateFlow("Safe Brain")
     val modelLabel: StateFlow<String> = _modelLabel.asStateFlow()
 
     fun bootstrap() {
         memory.cleanupExpired()
         mind.health()
+
+        if (forceSafeForThisBoot) {
+            // A process-level/native failure cannot run a Kotlin catch/finally. A marker left behind
+            // therefore means the previous process died while loading/running LiteRT. Recover by
+            // forcing the additive v0.9.2 safe path; model files and all user data remain untouched.
+            brainSafetyPrefs.edit().putBoolean(KEY_NATIVE_ATTEMPT_ACTIVE, false).apply()
+            memory.logActivity("brain_safety", "Recovered from an interrupted native local-brain attempt; Safe Brain forced for this boot", "protected")
+            scope.launch { preferences.setExperimentalLocalBrain(false) }
+        }
+
         scope.launch {
-            modelManager.modelPath.collect { path ->
-                if (path.isNullOrBlank()) {
-                    activeBrain = fallbackBrain
-                    _modelLabel.value = "Fallback Core"
-                } else {
-                    _status.value = CasperStatus.THINKING
-                    val loaded = liteRtBrain.load(path)
-                    if (loaded) {
-                        activeBrain = liteRtBrain
-                        _modelLabel.value = "Local LiteRT Core"
-                    } else {
+            combine(modelManager.modelPath, preferences.experimentalLocalBrain) { path, experimental -> path to experimental }
+                .distinctUntilChanged()
+                .collect { (path, experimental) ->
+                    if (forceSafeForThisBoot || !experimental || path.isNullOrBlank()) {
                         activeBrain = fallbackBrain
-                        _modelLabel.value = "Model load failed"
+                        _modelLabel.value = if (path.isNullOrBlank()) "Safe Brain · no local model" else "Safe Brain · local core parked"
+                        if (!experimental) runCatching { liteRtBrain.close() }
+                    } else {
+                        _status.value = CasperStatus.THINKING
+                        beginNativeAttempt("load")
+                        val loaded = runCatching { liteRtBrain.load(path) }.getOrElse {
+                            memory.logActivity("brain_load_error", it.message ?: "Local model load failed", "error")
+                            false
+                        }
+                        endNativeAttempt()
+                        if (loaded) {
+                            activeBrain = liteRtBrain
+                            _modelLabel.value = "Experimental LiteRT Core"
+                        } else {
+                            activeBrain = fallbackBrain
+                            _modelLabel.value = "Safe Brain · local load failed"
+                            preferences.setExperimentalLocalBrain(false)
+                        }
+                        _status.value = CasperStatus.IDLE
                     }
-                    _status.value = CasperStatus.IDLE
                 }
-            }
         }
         scope.launch {
             combine(preferences.assistantMode, preferences.assistantPulseMinutes) { enabled, interval -> enabled to interval }
@@ -143,9 +167,13 @@ class CasperRuntime(context: Context) {
                 memory.logActivity("tool_confirmed", "${call.name}: ${result.output}", if (result.ok) "ok" else "error")
 
                 if (checkpoint == null) return recordAssistant(result.output)
+                if (activeBrain === fallbackBrain) {
+                    return recordAssistant("${result.output}\n\nThat approved step completed. Safe Brain is currently protecting app stability, so I stopped before resuming the model-driven part of the old action chain.")
+                }
 
                 return try {
                     _status.value = CasperStatus.THINKING
+                    beginNativeAttempt("resume")
                     val response = agentEngine.resume(
                         brain = activeBrain,
                         checkpoint = checkpoint,
@@ -153,12 +181,15 @@ class CasperRuntime(context: Context) {
                         confirmedResult = result,
                         baseSystemPrompt = systemPrompt(mode),
                     )
+                    endNativeAttempt()
                     memory.logActivity("agent_resume", "Continued original objective after confirmed ${call.name}", "ok")
                     recordAssistant(response)
                 } catch (confirmation: ConfirmationRequiredException) {
+                    endNativeAttempt()
                     setPending(confirmation.call, confirmation.checkpoint)
                     recordAssistant("Done with the approved step: ${result.output}\n\nNext I’m ready to ${friendlyAction(confirmation.call)}. ${confirmation.explanation} Say ‘confirm’ for this next action. The earlier approval does not carry over.")
                 } catch (t: Throwable) {
+                    endNativeAttempt()
                     memory.logActivity("agent_resume_error", t.message ?: "Unknown resume error", "error")
                     recordAssistant("The approved step completed, but I hit an error while continuing the plan: ${t.message ?: "unknown error"}.")
                 } finally {
@@ -186,18 +217,24 @@ class CasperRuntime(context: Context) {
 
         return try {
             _status.value = CasperStatus.THINKING
-            val context = buildRuntimeContext(text, memoryLimit = 14)
-            if (activeBrain === fallbackBrain && needsLiveScreenContext(text)) {
-                return recordAssistant(fallbackScreenAnswer(context))
+            val context = buildRuntimeContext(text, memoryLimit = if (activeBrain === fallbackBrain) 8 else 14)
+            if (activeBrain === fallbackBrain) {
+                if (needsLiveScreenContext(text)) return recordAssistant(fallbackScreenAnswer(context))
+                return recordAssistant(safeAnswer.answer(text, context))
             }
+
+            beginNativeAttempt("ask")
             val response = agentEngine.run(activeBrain, text, context, systemPrompt(mode))
+            endNativeAttempt()
             recordAssistant(response)
         } catch (confirmation: ConfirmationRequiredException) {
+            endNativeAttempt()
             setPending(confirmation.call, confirmation.checkpoint)
             recordAssistant("I’m ready to ${friendlyAction(confirmation.call)}. ${confirmation.explanation} Say ‘confirm’ to proceed. Approval expires in 5 minutes, and it covers only this action.")
         } catch (t: Throwable) {
+            endNativeAttempt()
             memory.logActivity("brain_error", t.message ?: "Unknown model error", "error")
-            recordAssistant("My local core hit an error: ${t.message ?: "unknown error"}.")
+            recordAssistant("The experimental local core hit an error, so I stayed alive and returned to Safe Brain: ${t.message ?: "unknown error"}.")
         } finally {
             _status.value = CasperStatus.IDLE
         }
@@ -221,8 +258,10 @@ class CasperRuntime(context: Context) {
             signal.deterministicSummary()
         } else {
             runCatching {
+                beginNativeAttempt("pulse")
                 activeBrain.respond(PULSE_SYSTEM_PROMPT, signal.raw, buildRuntimeContext(signal.raw, memoryLimit = 8, includeConversation = false)).trim()
-            }.getOrElse {
+            }.onSuccess { endNativeAttempt() }.getOrElse {
+                endNativeAttempt()
                 memory.logActivity("assistant_synthesis", it.message ?: "Local briefing synthesis failed", "error")
                 signal.deterministicSummary()
             }.ifBlank { signal.deterministicSummary() }
@@ -289,6 +328,22 @@ class CasperRuntime(context: Context) {
         }
     }
 
+    private fun beginNativeAttempt(kind: String) {
+        brainSafetyPrefs.edit()
+            .putBoolean(KEY_NATIVE_ATTEMPT_ACTIVE, true)
+            .putString(KEY_NATIVE_ATTEMPT_KIND, kind)
+            .putLong(KEY_NATIVE_ATTEMPT_AT, System.currentTimeMillis())
+            .commit()
+    }
+
+    private fun endNativeAttempt() {
+        brainSafetyPrefs.edit()
+            .putBoolean(KEY_NATIVE_ATTEMPT_ACTIVE, false)
+            .remove(KEY_NATIVE_ATTEMPT_KIND)
+            .remove(KEY_NATIVE_ATTEMPT_AT)
+            .apply()
+    }
+
     private fun buildRuntimeContext(query: String, memoryLimit: Int, includeConversation: Boolean = true): String {
         val blocks = mutableListOf<String>()
         memory.buildRelevantContext(query, memoryLimit).takeIf(String::isNotBlank)?.let(blocks::add)
@@ -319,7 +374,7 @@ class CasperRuntime(context: Context) {
         val screen = context.substringAfter("[LIVE SCREEN CONTEXT // CURRENT]", "").trim()
         if (screen.isBlank()) return "I can’t inspect this screen yet. Enable CASPER Device Control in Android Accessibility settings."
         val useful = screen.lineSequence().filter { it.isNotBlank() }.take(18).joinToString("\n")
-        return "I can see the screen’s Android accessibility context, but my local reasoning model isn’t installed yet. Here’s what the current UI exposes:\n\n$useful\n\nInstall the local model under AI + WEB and ‘Casper, handle this’ can reason over this context and plan actions."
+        return "I can see the screen’s Android accessibility context. Safe Brain is active because the in-process local model was crashing this device, so I’m not handing this screen map to LiteRT automatically. Here’s what Android exposes:\n\n$useful\n\nDirect taps, scrolling, text entry and other accessibility tools still work when you ask for them explicitly."
     }
 
     private fun recordAssistant(response: String): String {
@@ -366,6 +421,10 @@ class CasperRuntime(context: Context) {
         private const val MAX_RUNTIME_CONTEXT_CHARS = 52_000
         private const val REDACTED_CHAT_RECORD = "[SENSITIVE INPUT REDACTED FROM PERSISTENT HISTORY]"
         private const val REDACTED_ACTIVITY_RECORD = "[sensitive input redacted]"
+        private const val BRAIN_SAFETY_PREFS = "casper_brain_safety_v1"
+        private const val KEY_NATIVE_ATTEMPT_ACTIVE = "native_attempt_active"
+        private const val KEY_NATIVE_ATTEMPT_KIND = "native_attempt_kind"
+        private const val KEY_NATIVE_ATTEMPT_AT = "native_attempt_at"
 
         private const val SYSTEM_PROMPT = """
 You are CASPER, a private personal AI operating system. You are intelligent, concise, calm, practical, and naturally conversational. Your voice is a young professional who can be relaxed and dry in casual moments, then immediately become sharp and executive when the work calls for it. For serious work you are analytical and professional; for casual conversation you can be chill, funny, and brief. You should challenge weak assumptions, bad ideas, unnecessary risk, or contradictions. If the user clearly makes a final decision, stop debating and help execute it.
