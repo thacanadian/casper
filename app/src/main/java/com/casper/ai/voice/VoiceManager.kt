@@ -201,9 +201,6 @@ class VoiceManager(private val context: Context) : TextToSpeech.OnInitListener {
         if (result == TextToSpeech.ERROR) completionCallbacks.remove(id)?.invoke()
     }
 
-    /** Backwards-compatible call shape used throughout Presence/UI. */
-    fun speak(text: String, onDone: (() -> Unit)?) = speak(text, DeliveryStyle.AUTO, onDone)
-
     private fun inferStyle(text: String): DeliveryStyle {
         val lower = text.lowercase(Locale.US)
         val executiveSignals = listOf(
