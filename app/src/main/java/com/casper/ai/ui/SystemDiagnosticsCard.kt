@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -41,12 +42,22 @@ import com.casper.ai.presence.WakeWordModelManager
 import com.casper.ai.research.ResearchClient
 import com.casper.ai.security.SecretStore
 import com.casper.ai.services.CasperAccessibilityService
+import com.casper.ai.settings.AccessibilityControlPreferences
 
 @Composable
 fun SystemDiagnosticsCard(runtime: CasperRuntime) {
     val context = LocalContext.current
+    val accessControls = remember { AccessibilityControlPreferences(context.applicationContext) }
     var refreshCounter by remember { mutableStateOf(0) }
     val modelPath by runtime.modelManager.modelPath.collectAsState()
+
+    var screenAwareness by remember(refreshCounter) { mutableStateOf(accessControls.screenAwareness) }
+    var semanticTaps by remember(refreshCounter) { mutableStateOf(accessControls.semanticTaps) }
+    var gestures by remember(refreshCounter) { mutableStateOf(accessControls.gestureControl) }
+    var textEntry by remember(refreshCounter) { mutableStateOf(accessControls.textEntry) }
+    var globalNav by remember(refreshCounter) { mutableStateOf(accessControls.globalNavigation) }
+    var sensitiveProtection by remember(refreshCounter) { mutableStateOf(accessControls.protectSensitiveFields) }
+    var detailedMaps by remember(refreshCounter) { mutableStateOf(accessControls.detailedScreenMaps) }
 
     val rows = remember(refreshCounter, modelPath) { buildDiagnostics(context, runtime, modelPath) }
     val ready = rows.count { it.ready }
@@ -59,7 +70,7 @@ fun SystemDiagnosticsCard(runtime: CasperRuntime) {
     ) {
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("SYSTEM DIAGNOSTICS // V0.9", color = CasperCyan, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
+                Text("SYSTEM DIAGNOSTICS // V0.9.1", color = CasperCyan, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
                 Text("$ready/${rows.size} READY", color = if (ready == rows.size) CasperCyan else PurpleDiagnostic, fontFamily = FontFamily.Monospace, fontSize = 9.sp)
             }
             rows.forEach { row ->
@@ -71,18 +82,53 @@ fun SystemDiagnosticsCard(runtime: CasperRuntime) {
                     Text(if (row.ready) "ONLINE" else "SETUP", color = if (row.ready) CasperCyan else SignalPink, fontFamily = FontFamily.Monospace, fontSize = 8.sp)
                 }
             }
+
+            Text("ACCESSIBILITY CONTROLS", color = CasperPurple, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
+            Text("Fine-grained switches sit below Android's main Accessibility Service permission. Turning one off blocks that class of CASPER device action without disabling everything else.", color = TextMuted, fontSize = 10.sp, lineHeight = 15.sp)
+            AccessibilityToggle("SCREEN AWARENESS", "Read visible text and build live UI maps.", screenAwareness) {
+                screenAwareness = it; accessControls.screenAwareness = it
+            }
+            AccessibilityToggle("SEMANTIC TAPS", "Tap controls by visible label/content description.", semanticTaps) {
+                semanticTaps = it; accessControls.semanticTaps = it
+            }
+            AccessibilityToggle("GESTURES", "Scrolling, coordinate taps and swipe gestures.", gestures) {
+                gestures = it; accessControls.gestureControl = it
+            }
+            AccessibilityToggle("TEXT ENTRY", "Allow CASPER to fill editable fields when permitted.", textEntry) {
+                textEntry = it; accessControls.textEntry = it
+            }
+            AccessibilityToggle("GLOBAL NAVIGATION", "Home, Back and Recents accessibility actions.", globalNav) {
+                globalNav = it; accessControls.globalNavigation = it
+            }
+            AccessibilityToggle("PROTECT SENSITIVE FIELDS", "Mask password fields from screen context and refuse automated typing into them.", sensitiveProtection) {
+                sensitiveProtection = it; accessControls.protectSensitiveFields = it
+            }
+            AccessibilityToggle("DETAILED SCREEN MAPS", "Expose more visible controls to Handle It; off uses a smaller map for speed/privacy.", detailedMaps) {
+                detailedMaps = it; accessControls.detailedScreenMaps = it
+            }
+
             Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 Button(onClick = { refreshCounter++ }) { Text("REFRESH") }
-                Button(onClick = {
-                    context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                }) { Text("BATTERY") }
+                Button(onClick = { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }) { Text("ANDROID ACCESS") }
+                Button(onClick = { context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }) { Text("BATTERY") }
             }
             Text(
-                "Network means Android reports a validated internet connection; provider rows separately show whether CASPER has the credentials needed to use that service.",
+                "Existing credentials, memory and CASPER settings are separate from these controls and are not modified here.",
                 color = TextMuted,
                 fontSize = 10.sp,
             )
         }
+    }
+}
+
+@Composable
+private fun AccessibilityToggle(title: String, detail: String, checked: Boolean, onChecked: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Column(Modifier.weight(1f)) {
+            Text(title, color = TextPrimary, fontSize = 11.sp)
+            Text(detail, color = TextMuted, fontSize = 9.sp, lineHeight = 13.sp)
+        }
+        Switch(checked = checked, onCheckedChange = onChecked)
     }
 }
 
@@ -111,16 +157,16 @@ private fun buildDiagnostics(context: Context, runtime: CasperRuntime, modelPath
         DiagnosticRow("Microphone", mic, if (mic) "Wake / voice input permitted" else "Grant microphone permission"),
         DiagnosticRow("CASPER Voice", voice != null, voice?.let { "${it.locale} · ${if (it.networkRequired) "network" else "local"} · ${it.preset} · ${it.voiceName}" } ?: "Android TTS initializing"),
         DiagnosticRow("CASPER Presence overlay", overlay, if (overlay) "Commander listening/thinking/executing HUD permitted" else "Enable Draw over other apps"),
-        DiagnosticRow("Device Control", accessibility, if (accessibility) "Live screen maps + semantic/gesture controls available" else "Enable CASPER Accessibility Service"),
+        DiagnosticRow("Device Control", accessibility, if (accessibility) "Accessibility service connected; granular controls available below" else "Enable CASPER Accessibility Service"),
         DiagnosticRow("Notification Intelligence", notificationAccess, if (notificationAccess) "Priority triage, digest, dismissal, action hints and supported direct replies available" else "Enable notification access"),
         DiagnosticRow("Wake core", WakeWordModelManager(context.applicationContext).isInstalled(), "Local `Casper` keyword model"),
-        DiagnosticRow("Local reasoning core", !modelPath.isNullOrBlank(), if (modelPath.isNullOrBlank()) "Install Lite or Full local brain" else "${runtime.modelManager.modelSizeBytes() / (1024 * 1024)} MB installed"),
+        DiagnosticRow("Local reasoning core", !modelPath.isNullOrBlank(), if (modelPath.isNullOrBlank()) "Install Lite or Full local brain" else "${runtime.modelManager.modelSizeBytes() / (1024 * 1024)} MB installed · v0.9.1 stability guard active"),
         DiagnosticRow("Google / Gmail", google.hasFullCapability(), if (google.hasFullCapability()) google.session()?.accountEmail.orEmpty() else if (google.hasReadAccess()) "Reconnect to approve current scopes" else "Connect from Connections Hub"),
         DiagnosticRow("GitHub", secrets.has(SecretStore.GITHUB_TOKEN), if (secrets.has(SecretStore.GITHUB_TOKEN)) "Encrypted OAuth token available" else "CASPER OAuth app is pre-provisioned · tap Connect"),
         DiagnosticRow("Monday.com", secrets.has(SecretStore.MONDAY_API_TOKEN), if (secrets.has(SecretStore.MONDAY_API_TOKEN)) "Encrypted connection token available" else "Connect/token setup required"),
-        DiagnosticRow("OAuth Relay", config.oauthBrokerBaseUrl.startsWith("https://"), if (config.oauthBrokerBaseUrl.startsWith("https://")) "Broker ready for secret-backed providers" else "Needed for final Monday OAuth / Microsoft / Spotify sign-in"),
+        DiagnosticRow("OAuth Relay", config.oauthBrokerBaseUrl.startsWith("https://"), if (config.oauthBrokerBaseUrl.startsWith("https://")) "Broker ready for Monday/Microsoft and future secret-backed providers" else "Optional for Spotify; still needed for Monday OAuth / Microsoft"),
         DiagnosticRow("Microsoft 365", secrets.has(SecretStore.MICROSOFT_ACCESS_TOKEN), if (config.microsoftClientId.isNotBlank()) "Client ID configured · authorization still pending" else "Optional account link"),
-        DiagnosticRow("Spotify", secrets.has(SecretStore.SPOTIFY_ACCESS_TOKEN), if (config.spotifyClientId.isNotBlank()) "Client ID configured · authorization still pending" else "Optional account link"),
+        DiagnosticRow("Spotify", secrets.has(SecretStore.SPOTIFY_ACCESS_TOKEN), if (secrets.has(SecretStore.SPOTIFY_ACCESS_TOKEN)) "Native PKCE token available" else if (config.spotifyClientId.isNotBlank()) "Client ID configured · tap Spotify Connect" else "Add Spotify Client ID in Connections → More Setup"),
         DiagnosticRow("Battery exemption", batteryExempt, if (batteryExempt) "Android is not optimizing CASPER" else "Optional · test background reliability first"),
     )
 }
@@ -129,8 +175,7 @@ private fun validatedInternet(context: Context): Boolean {
     val manager = context.getSystemService(ConnectivityManager::class.java) ?: return false
     val network = manager.activeNetwork ?: return false
     val capabilities = manager.getNetworkCapabilities(network) ?: return false
-    return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-        capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) && capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
 }
 
 private fun isAccessibilityEnabled(context: Context): Boolean {
