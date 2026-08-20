@@ -122,7 +122,9 @@ ${registry.catalog()}
 
 Operating rules:
 - Never claim a tool succeeded before receiving its tool result.
-- Prefer the smallest useful action, but continue multi-step objectives autonomously one tool at a time.
+- Prefer the smallest useful next action, but continue multi-step objectives autonomously one tool at a time until the goal is actually complete.
+- For broad action-chain requests like “get me ready for work,” first inspect useful context (calendar, notifications, messages, missions, current screen) and then perform the useful sequence instead of stopping after the first tool.
+- For “handle this/handle it,” use the LIVE SCREEN CONTEXT already supplied when present. Refresh android.screen_map whenever the UI may have changed before a coordinate-sensitive action.
 - You have a larger but still bounded tool budget. Do not burn steps repeating the same read without new information.
 - If the answer depends on current, external, niche, or uncertain information, search the web instead of guessing.
 - For research, search first, then read the most relevant/authoritative source pages when the snippets are not enough.
@@ -137,8 +139,8 @@ Operating rules:
 """.trim()
 
     companion object {
-        private const val MAX_STEPS = 12
+        private const val MAX_STEPS = 18
         private const val MAX_TOOL_OUTPUT_CHARS = 14_000
-        private const val MAX_SCRATCH_CHARS = 42_000
+        private const val MAX_SCRATCH_CHARS = 48_000
     }
 }
