@@ -14,6 +14,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.casper.ai.connections.ConnectionConfigStore
 import com.casper.ai.connections.OAuthBrokerManager
+import com.casper.ai.connections.SpotifyPkceAuthManager
 import com.casper.ai.mind.FactExtractor
 import com.casper.ai.presence.CasperPresenceService
 import com.casper.ai.security.SecretStore
@@ -31,9 +32,7 @@ class MainActivity : ComponentActivity() {
     private var manualWakeRequested = false
     private var voicePreviewRequested = false
 
-    private val permissionLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) { grants ->
+    private val permissionLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
         val audioGranted = grants[Manifest.permission.RECORD_AUDIO]
             ?: (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
         if (audioGranted) maybeStartPresence()
@@ -45,19 +44,13 @@ class MainActivity : ComponentActivity() {
         consumeIntent(intent)
 
         val permissions = buildList {
-            if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                add(Manifest.permission.RECORD_AUDIO)
-            }
-            if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                add(Manifest.permission.POST_NOTIFICATIONS)
-            }
+            if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) add(Manifest.permission.RECORD_AUDIO)
+            if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) add(Manifest.permission.POST_NOTIFICATIONS)
         }
         if (permissions.isEmpty()) {
             maybeStartPresence()
             maybePreviewVoice()
-        } else {
-            permissionLauncher.launch(permissions.toTypedArray())
-        }
+        } else permissionLauncher.launch(permissions.toTypedArray())
 
         setContent {
             CasperAppV09(
@@ -73,14 +66,18 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         consumeIntent(intent)
-        if (manualWakeRequested && ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-            maybeStartPresence()
-        }
+        if (manualWakeRequested && ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) maybeStartPresence()
         maybePreviewVoice()
     }
 
     private fun consumeIntent(intent: Intent?) {
         if (intent == null) return
+
+        intent.data?.takeIf { it.isSpotifyCallback() }?.let { callback ->
+            openConnectionsRequest.value = true
+            lifecycleScope.launch { handleSpotifyCallback(callback) }
+            intent.data = null
+        }
 
         intent.data?.takeIf { it.isCasperConnectionCallback() }?.let { callback ->
             openConnectionsRequest.value = true
@@ -138,6 +135,25 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private suspend fun handleSpotifyCallback(uri: Uri) {
+        val secrets = SecretStore(applicationContext)
+        val config = ConnectionConfigStore(applicationContext)
+        val spotify = SpotifyPkceAuthManager(applicationContext, config, secrets)
+        val result = withContext(Dispatchers.IO) { spotify.handleCallback(uri) }
+        result.fold(
+            onSuccess = { account ->
+                val message = "Spotify connected · ${account.label}."
+                Toast.makeText(this@MainActivity, message, Toast.LENGTH_LONG).show()
+                runtime.memory.logActivity("connection_spotify", message, "ok")
+            },
+            onFailure = { error ->
+                val message = error.message ?: "Spotify authorization failed."
+                Toast.makeText(this@MainActivity, message, Toast.LENGTH_LONG).show()
+                runtime.memory.logActivity("connection_spotify", message, "error")
+            },
+        )
+    }
+
     private suspend fun handleConnectionCallback(uri: Uri) {
         val secrets = SecretStore(applicationContext)
         val config = ConnectionConfigStore(applicationContext)
@@ -161,15 +177,9 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             if (manualWakeRequested) {
                 manualWakeRequested = false
-                ContextCompat.startForegroundService(
-                    this@MainActivity,
-                    Intent(this@MainActivity, CasperPresenceService::class.java).setAction(CasperPresenceService.ACTION_MANUAL_WAKE),
-                )
+                ContextCompat.startForegroundService(this@MainActivity, Intent(this@MainActivity, CasperPresenceService::class.java).setAction(CasperPresenceService.ACTION_MANUAL_WAKE))
             } else if (runtime.preferences.isWakeWordEnabled()) {
-                ContextCompat.startForegroundService(
-                    this@MainActivity,
-                    Intent(this@MainActivity, CasperPresenceService::class.java).setAction(CasperPresenceService.ACTION_START),
-                )
+                ContextCompat.startForegroundService(this@MainActivity, Intent(this@MainActivity, CasperPresenceService::class.java).setAction(CasperPresenceService.ACTION_START))
             }
         }
     }
@@ -180,6 +190,9 @@ class MainActivity : ComponentActivity() {
         runtime.voice.previewVoice()
         runtime.memory.logActivity("voice_preview", "Played CASPER v0.9 voice preview", "ok")
     }
+
+    private fun Uri.isSpotifyCallback(): Boolean =
+        scheme.equals(SpotifyPkceAuthManager.REDIRECT_SCHEME, ignoreCase = true) && host.equals(SpotifyPkceAuthManager.REDIRECT_HOST, ignoreCase = true)
 
     private fun Uri.isCasperConnectionCallback(): Boolean =
         scheme.equals("casper", ignoreCase = true) && host.equals("connect", ignoreCase = true) && path == "/complete"
