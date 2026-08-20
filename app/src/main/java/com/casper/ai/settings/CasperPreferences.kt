@@ -34,7 +34,7 @@ class CasperPreferences(private val context: Context) {
     }
 
     /** Backwards-compatible boolean used by old UI/worker code: only proactive modes are 'on'. */
-    val assistantMode: Flow<Boolean> = assistantModeLevel.map(AssistantModeLevel::proactive)
+    val assistantMode: Flow<Boolean> = assistantModeLevel.map { it.proactive }
     val speakReplies: Flow<Boolean> = context.casperDataStore.data.map { it[speakRepliesKey] ?: true }
     val wakeWordEnabled: Flow<Boolean> = context.casperDataStore.data.map { it[wakeWordKey] ?: true }
     val urgentAssistantAlerts: Flow<Boolean> = context.casperDataStore.data.map { it[urgentAssistantAlertsKey] ?: true }
