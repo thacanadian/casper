@@ -11,16 +11,9 @@ import java.nio.charset.StandardCharsets
 import java.security.SecureRandom
 
 /**
- * Provider-neutral browser OAuth handoff for services that cannot safely finish authorization
- * inside a public Android client (for example services whose code exchange needs a client secret).
- *
- * The relay never returns provider access tokens in a browser URL. The browser callback only
- * contains a short-lived one-time `handoff` code. CASPER exchanges that code over HTTPS, then
- * stores the returned tokens with Android Keystore.
- *
- * A relay URL is intentionally not hardcoded yet. Once a private CASPER relay is provisioned,
- * Monday, Microsoft/Teams, Spotify, and future services can all use the same CONNECT UX without
- * changing the Android UI or asking the user for API tokens.
+ * Provider-neutral browser OAuth handoff for services that require CASPER's private relay.
+ * Spotify is intentionally handled natively with Authorization Code + PKCE in v0.9.1 so no
+ * client secret or relay is required on Android.
  */
 class OAuthBrokerManager(
     context: Context,
@@ -33,32 +26,36 @@ class OAuthBrokerManager(
         val scopes: String,
     )
 
-    private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private val appContext = context.applicationContext
+    private val prefs = appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     fun isProvisioned(): Boolean = config.oauthBrokerBaseUrl.startsWith("https://")
 
-    fun begin(provider: String): Result<Uri> = runCatching {
-        val base = config.oauthBrokerBaseUrl
-        require(base.startsWith("https://")) { "CASPER OAuth Relay has not been provisioned yet." }
+    fun begin(provider: String): Result<Uri> {
         val normalized = provider.lowercase().trim()
-        require(normalized in SUPPORTED_PROVIDERS) { "Unsupported OAuth provider: $normalized" }
-        val state = randomState()
-        prefs.edit()
-            .putString(KEY_PENDING_STATE, state)
-            .putString(KEY_PENDING_PROVIDER, normalized)
-            .putLong(KEY_PENDING_CREATED_AT, System.currentTimeMillis())
-            .apply()
-        Uri.parse("$base/connect/$normalized").buildUpon()
-            .appendQueryParameter("return_uri", CALLBACK_URI)
-            .appendQueryParameter("state", state)
-            .appendQueryParameter("client", "casper-android")
-            .build()
+        if (normalized == "spotify") {
+            return SpotifyPkceAuthManager(appContext, config, secrets).begin()
+        }
+        return runCatching {
+            val base = config.oauthBrokerBaseUrl
+            require(base.startsWith("https://")) { "CASPER OAuth Relay has not been provisioned yet." }
+            require(normalized in SUPPORTED_RELAY_PROVIDERS) { "Unsupported OAuth provider: $normalized" }
+            val state = randomState()
+            prefs.edit()
+                .putString(KEY_PENDING_STATE, state)
+                .putString(KEY_PENDING_PROVIDER, normalized)
+                .putLong(KEY_PENDING_CREATED_AT, System.currentTimeMillis())
+                .apply()
+            Uri.parse("$base/connect/$normalized").buildUpon()
+                .appendQueryParameter("return_uri", CALLBACK_URI)
+                .appendQueryParameter("state", state)
+                .appendQueryParameter("client", "casper-android")
+                .build()
+        }
     }
 
     fun handleCallback(uri: Uri): Result<CallbackResult> = runCatching {
-        require(uri.scheme == "casper" && uri.host == "connect" && uri.path == "/complete") {
-            "Not a CASPER connection callback."
-        }
+        require(uri.scheme == "casper" && uri.host == "connect" && uri.path == "/complete") { "Not a CASPER connection callback." }
         val returnedState = uri.getQueryParameter("state").orEmpty()
         val provider = uri.getQueryParameter("provider").orEmpty().lowercase()
         val handoff = uri.getQueryParameter("handoff").orEmpty()
@@ -69,17 +66,13 @@ class OAuthBrokerManager(
         val pendingProvider = prefs.getString(KEY_PENDING_PROVIDER, "").orEmpty()
         val createdAt = prefs.getLong(KEY_PENDING_CREATED_AT, 0L)
         require(pendingState.isNotBlank() && returnedState == pendingState) { "OAuth state mismatch. Connection was rejected." }
-        require(provider == pendingProvider && provider in SUPPORTED_PROVIDERS) { "OAuth provider mismatch. Connection was rejected." }
+        require(provider == pendingProvider && provider in SUPPORTED_RELAY_PROVIDERS) { "OAuth provider mismatch. Connection was rejected." }
         require(System.currentTimeMillis() - createdAt <= MAX_PENDING_AGE_MS) { "OAuth connection session expired. Tap Connect and try again." }
         require(handoff.isNotBlank()) { "OAuth callback did not contain a secure handoff code." }
 
         val base = config.oauthBrokerBaseUrl
         require(base.startsWith("https://")) { "CASPER OAuth Relay is not configured." }
-        val payload = JSONObject()
-            .put("provider", provider)
-            .put("handoff", handoff)
-            .put("state", returnedState)
-            .put("client", "casper-android")
+        val payload = JSONObject().put("provider", provider).put("handoff", handoff).put("state", returnedState).put("client", "casper-android")
         val response = postJson("$base/exchange", payload)
         val json = JSONObject(response)
         val accessToken = json.optString("access_token")
@@ -87,11 +80,7 @@ class OAuthBrokerManager(
         val refreshToken = json.optString("refresh_token")
         storeProviderToken(provider, accessToken, refreshToken)
         clearPending()
-        CallbackResult(
-            provider = provider,
-            accountLabel = json.optString("account_label").ifBlank { "Connected" },
-            scopes = json.optString("scope"),
-        )
+        CallbackResult(provider, json.optString("account_label").ifBlank { "Connected" }, json.optString("scope"))
     }
 
     fun disconnect(provider: String) {
@@ -104,10 +93,7 @@ class OAuthBrokerManager(
                 secrets.remove(SecretStore.MICROSOFT_ACCESS_TOKEN)
                 secrets.remove(SecretStore.MICROSOFT_REFRESH_TOKEN)
             }
-            "spotify" -> {
-                secrets.remove(SecretStore.SPOTIFY_ACCESS_TOKEN)
-                secrets.remove(SecretStore.SPOTIFY_REFRESH_TOKEN)
-            }
+            "spotify" -> SpotifyPkceAuthManager(appContext, config, secrets).disconnect()
             "github" -> {
                 secrets.remove(SecretStore.GITHUB_TOKEN)
                 secrets.remove(SecretStore.GITHUB_REFRESH_TOKEN)
@@ -124,10 +110,6 @@ class OAuthBrokerManager(
             "microsoft" -> {
                 secrets.put(SecretStore.MICROSOFT_ACCESS_TOKEN, access)
                 if (refresh.isNotBlank()) secrets.put(SecretStore.MICROSOFT_REFRESH_TOKEN, refresh)
-            }
-            "spotify" -> {
-                secrets.put(SecretStore.SPOTIFY_ACCESS_TOKEN, access)
-                if (refresh.isNotBlank()) secrets.put(SecretStore.SPOTIFY_REFRESH_TOKEN, refresh)
             }
             "github" -> {
                 secrets.put(SecretStore.GITHUB_TOKEN, access)
@@ -154,7 +136,7 @@ class OAuthBrokerManager(
             doOutput = true
             setRequestProperty("Accept", "application/json")
             setRequestProperty("Content-Type", "application/json; charset=UTF-8")
-            setRequestProperty("User-Agent", "CASPER-Android/0.7")
+            setRequestProperty("User-Agent", "CASPER-Android/0.9.1")
             setFixedLengthStreamingMode(bytes.size)
         }
         return try {
@@ -176,6 +158,6 @@ class OAuthBrokerManager(
         private const val KEY_PENDING_PROVIDER = "pending_provider"
         private const val KEY_PENDING_CREATED_AT = "pending_created_at"
         private const val MAX_PENDING_AGE_MS = 15L * 60L * 1000L
-        private val SUPPORTED_PROVIDERS = setOf("github", "monday", "microsoft", "spotify")
+        private val SUPPORTED_RELAY_PROVIDERS = setOf("github", "monday", "microsoft")
     }
 }
