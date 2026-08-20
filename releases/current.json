@@ -1,8 +1,8 @@
 {
-  "tag": "v0.8.0",
-  "title": "CASPER v0.8 — Mind + Contextual Continuity",
-  "versionCode": 8,
-  "versionName": "0.8.0",
+  "tag": "v0.9.0",
+  "title": "CASPER v0.9 — Real Assistant",
+  "versionCode": 9,
+  "versionName": "0.9.0",
   "channel": "private-debug",
-  "notes": "docs/V0.8_RELEASE_NOTES.md"
+  "notes": "docs/V0.9_RELEASE_NOTES.md"
 }
