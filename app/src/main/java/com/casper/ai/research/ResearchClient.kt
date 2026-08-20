@@ -16,6 +16,7 @@ import java.net.HttpURLConnection
 import java.net.InetAddress
 import java.net.URI
 import java.net.URL
+import java.nio.charset.StandardCharsets
 
 class ResearchClient(private val secrets: SecretStore) {
     data class SearchResult(
@@ -39,31 +40,90 @@ class ResearchClient(private val secrets: SecretStore) {
         val bytes: ByteArray,
     )
 
-    fun hasSearchProvider(): Boolean = secrets.has(SecretStore.BRAVE_SEARCH_KEY)
+    fun hasSearchProvider(): Boolean =
+        secrets.has(SecretStore.TAVILY_SEARCH_KEY) || secrets.has(SecretStore.BRAVE_SEARCH_KEY)
 
-    fun saveBraveKey(key: String) {
-        secrets.put(SecretStore.BRAVE_SEARCH_KEY, key.trim())
+    fun searchProviderLabel(): String = when {
+        secrets.has(SecretStore.TAVILY_SEARCH_KEY) -> "Tavily"
+        secrets.has(SecretStore.BRAVE_SEARCH_KEY) -> "Brave"
+        else -> "None"
     }
 
-    fun removeBraveKey() {
-        secrets.remove(SecretStore.BRAVE_SEARCH_KEY)
-    }
+    fun saveTavilyKey(key: String) { secrets.put(SecretStore.TAVILY_SEARCH_KEY, key.trim()) }
+    fun removeTavilyKey() { secrets.remove(SecretStore.TAVILY_SEARCH_KEY) }
+    fun saveBraveKey(key: String) { secrets.put(SecretStore.BRAVE_SEARCH_KEY, key.trim()) }
+    fun removeBraveKey() { secrets.remove(SecretStore.BRAVE_SEARCH_KEY) }
 
+    /** Prefer Tavily when configured; keep the user's existing Brave credential as a fallback. */
     fun search(query: String, count: Int = 8): Result<List<SearchResult>> = runCatching {
         val cleanQuery = query.trim()
         require(cleanQuery.isNotBlank()) { "Search query is empty." }
-        val key = secrets.get(SecretStore.BRAVE_SEARCH_KEY)
-            ?: error("Web search is not configured. Add a Brave Search API key in CASPER Settings.")
+        when {
+            secrets.has(SecretStore.TAVILY_SEARCH_KEY) -> searchTavily(cleanQuery, count)
+            secrets.has(SecretStore.BRAVE_SEARCH_KEY) -> searchBrave(cleanQuery, count)
+            else -> error("Web search is not configured. Add a Tavily or Brave Search API key in CASPER Settings.")
+        }
+    }
+
+    private fun searchTavily(query: String, count: Int): List<SearchResult> {
+        val key = secrets.get(SecretStore.TAVILY_SEARCH_KEY) ?: error("Tavily key is missing.")
+        val payload = JSONObject()
+            .put("query", query)
+            .put("search_depth", "basic")
+            .put("max_results", count.coerceIn(1, 12))
+            .put("include_answer", false)
+            .put("include_raw_content", false)
+            .put("include_images", false)
+        val bytes = payload.toString().toByteArray(StandardCharsets.UTF_8)
+        val connection = (URL("https://api.tavily.com/search").openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 12_000
+            readTimeout = 20_000
+            doOutput = true
+            setRequestProperty("Accept", "application/json")
+            setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+            setRequestProperty("Authorization", "Bearer $key")
+            setRequestProperty("User-Agent", USER_AGENT)
+            setFixedLengthStreamingMode(bytes.size)
+        }
+        try {
+            connection.outputStream.use { it.write(bytes) }
+            val status = connection.responseCode
+            val body = (if (status in 200..299) connection.inputStream else connection.errorStream)
+                ?.bufferedReader()?.use { it.readText() }.orEmpty()
+            check(status in 200..299) { "Tavily Search returned HTTP $status: ${body.take(300)}" }
+            val results = JSONObject(body).optJSONArray("results") ?: return emptyList()
+            return buildList {
+                for (i in 0 until results.length()) {
+                    val item = results.optJSONObject(i) ?: continue
+                    val url = item.optString("url").trim()
+                    if (url.isBlank()) continue
+                    add(
+                        SearchResult(
+                            title = item.optString("title").trim().ifBlank { url },
+                            url = url,
+                            snippet = item.optString("content").trim(),
+                            sourceQuality = qualityHint(url),
+                        )
+                    )
+                }
+            }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun searchBrave(query: String, count: Int): List<SearchResult> {
+        val key = secrets.get(SecretStore.BRAVE_SEARCH_KEY) ?: error("Brave Search key is missing.")
         val safeCount = count.coerceIn(1, 12)
         val endpoint = Uri.parse("https://api.search.brave.com/res/v1/web/search")
             .buildUpon()
-            .appendQueryParameter("q", cleanQuery)
+            .appendQueryParameter("q", query)
             .appendQueryParameter("count", safeCount.toString())
             .appendQueryParameter("country", "us")
             .appendQueryParameter("search_lang", "en")
             .appendQueryParameter("safesearch", "moderate")
-            .build()
-            .toString()
+            .build().toString()
 
         val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
@@ -77,13 +137,11 @@ class ResearchClient(private val secrets: SecretStore) {
         try {
             val status = connection.responseCode
             val body = (if (status in 200..299) connection.inputStream else connection.errorStream)
-                ?.bufferedReader()
-                ?.use { it.readText() }
-                .orEmpty()
-            check(status in 200..299) { "Search provider returned HTTP $status: ${body.take(300)}" }
+                ?.bufferedReader()?.use { it.readText() }.orEmpty()
+            check(status in 200..299) { "Brave Search returned HTTP $status: ${body.take(300)}" }
             val web = JSONObject(body).optJSONObject("web")
-            val results = web?.optJSONArray("results") ?: return@runCatching emptyList()
-            buildList {
+            val results = web?.optJSONArray("results") ?: return emptyList()
+            return buildList {
                 for (i in 0 until results.length()) {
                     val item = results.optJSONObject(i) ?: continue
                     val url = item.optString("url").trim()
@@ -111,9 +169,7 @@ class ResearchClient(private val secrets: SecretStore) {
             fetched.finalUrl.substringBefore('?').endsWith(".pdf", ignoreCase = true)
 
         if (isPdf) {
-            check(Build.VERSION.SDK_INT >= 35) {
-                "PDF text extraction requires Android 15/API 35 or newer in this CASPER build."
-            }
+            check(Build.VERSION.SDK_INT >= 35) { "PDF text extraction requires Android 15/API 35 or newer in this CASPER build." }
             readPdf(fetched, safeMax)
         } else {
             readHtml(fetched, safeMax)
@@ -127,12 +183,7 @@ class ResearchClient(private val secrets: SecretStore) {
         val title = document.title().trim().ifBlank { uri.host ?: fetched.finalUrl }
         val text = document.body()?.text()?.replace(Regex("\\s+"), " ")?.trim().orEmpty()
         check(text.isNotBlank()) { "The page did not expose readable text." }
-        return PageResult(
-            title = title,
-            url = fetched.finalUrl,
-            text = text.take(maxChars),
-            sourceQuality = qualityHint(fetched.finalUrl),
-        )
+        return PageResult(title, fetched.finalUrl, text.take(maxChars), qualityHint(fetched.finalUrl))
     }
 
     @TargetApi(35)
@@ -147,33 +198,23 @@ class ResearchClient(private val secrets: SecretStore) {
                 for (pageIndex in 0 until renderer.pageCount) {
                     if (output.length >= maxChars) break
                     renderer.openPage(pageIndex).use { page ->
-                        val pageText = page.textContents
-                            .joinToString(" ") { it.text }
-                            .replace(Regex("\\s+"), " ")
-                            .trim()
+                        val pageText = page.textContents.joinToString(" ") { it.text }.replace(Regex("\\s+"), " ").trim()
                         if (pageText.isNotBlank()) {
                             if (output.isNotEmpty()) output.append("\n\n")
-                            output.append("[PDF page ${pageIndex + 1}] ")
-                            output.append(pageText)
+                            output.append("[PDF page ${pageIndex + 1}] ").append(pageText)
                         }
                     }
                 }
-            } finally {
-                renderer.close()
-            }
+            } finally { renderer.close() }
             val text = output.toString().trim()
-            check(text.isNotBlank()) {
-                "The PDF contains no extractable text. Scanned/image-only PDF OCR is not enabled yet."
-            }
+            check(text.isNotBlank()) { "The PDF contains no extractable text. Scanned/image-only PDF OCR is not enabled yet." }
             return PageResult(
-                title = Uri.parse(fetched.finalUrl).lastPathSegment?.ifBlank { "PDF document" } ?: "PDF document",
-                url = fetched.finalUrl,
-                text = text.take(maxChars),
-                sourceQuality = qualityHint(fetched.finalUrl),
+                Uri.parse(fetched.finalUrl).lastPathSegment?.ifBlank { "PDF document" } ?: "PDF document",
+                fetched.finalUrl,
+                text.take(maxChars),
+                qualityHint(fetched.finalUrl),
             )
-        } finally {
-            temp.delete()
-        }
+        } finally { temp.delete() }
     }
 
     private fun fetchPublic(rawUrl: String, maxBytes: Int): FetchedResponse {
@@ -192,8 +233,7 @@ class ResearchClient(private val secrets: SecretStore) {
                 val status = connection.responseCode
                 if (status in 300..399) {
                     check(redirectCount < MAX_REDIRECTS) { "Too many redirects." }
-                    val location = connection.getHeaderField("Location")?.trim()
-                        ?: error("Redirect response had no Location header.")
+                    val location = connection.getHeaderField("Location")?.trim() ?: error("Redirect response had no Location header.")
                     current = resolveRedirect(current, location)
                     validatePublicWebUrl(current)
                     return@repeat
@@ -206,9 +246,7 @@ class ResearchClient(private val secrets: SecretStore) {
                 val contentType = connection.contentType.orEmpty()
                 val body = connection.inputStream.use { readLimited(it, maxBytes) }
                 return FetchedResponse(current, contentType, body)
-            } finally {
-                connection.disconnect()
-            }
+            } finally { connection.disconnect() }
         }
         error("Too many redirects.")
     }
@@ -227,8 +265,7 @@ class ResearchClient(private val secrets: SecretStore) {
         return out.toByteArray()
     }
 
-    private fun resolveRedirect(base: String, location: String): String =
-        URI(base).resolve(location).toString()
+    private fun resolveRedirect(base: String, location: String): String = URI(base).resolve(location).toString()
 
     private fun qualityHint(rawUrl: String): String {
         val uri = Uri.parse(rawUrl)
@@ -257,7 +294,7 @@ class ResearchClient(private val secrets: SecretStore) {
     }
 
     companion object {
-        private const val USER_AGENT = "CASPER-Android/0.4 (+private personal research assistant)"
+        private const val USER_AGENT = "CASPER-Android/0.9 (+private personal research assistant)"
         private const val MAX_REDIRECTS = 5
         private const val MAX_DOCUMENT_BYTES = 15_000_000
     }
