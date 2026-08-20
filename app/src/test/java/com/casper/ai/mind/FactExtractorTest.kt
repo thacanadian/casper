@@ -38,4 +38,17 @@ class FactExtractorTest {
         assertEquals("Liana", fact.value)
         assertEquals("person", fact.entityType)
     }
+
+    @Test
+    fun extractsExplicitRoutineFacts() {
+        val facts = FactExtractor.extract("I usually wake up around 7 AM and I usually go to the gym at 7 PM.")
+        assertTrue(facts.any { it.predicate == "usual_wake_time" && it.value.equals("7 AM", ignoreCase = true) })
+        assertTrue(facts.any { it.predicate == "usual_gym_time" && it.value.equals("7 PM", ignoreCase = true) })
+    }
+
+    @Test
+    fun oneOffScheduleDoesNotBecomeRoutine() {
+        assertTrue(FactExtractor.extract("I wake up at 6 tomorrow.").none { it.predicate.startsWith("usual_") })
+        assertTrue(FactExtractor.extract("I'm going to the gym at 8 tonight.").none { it.predicate.startsWith("usual_") })
+    }
 }
