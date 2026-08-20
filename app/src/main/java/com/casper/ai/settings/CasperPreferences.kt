@@ -13,7 +13,7 @@ import kotlinx.coroutines.flow.map
 private val Context.casperDataStore by preferencesDataStore(name = "casper_settings")
 
 class CasperPreferences(private val context: Context) {
-    // Keep every existing key/name intact so v0.9 is an in-place upgrade with no preference wipe.
+    // Keep every existing key/name intact so upgrades remain in-place with no preference wipe.
     private val assistantModeKey = booleanPreferencesKey("assistant_mode")
     private val assistantModeLevelKey = stringPreferencesKey("assistant_mode_level_v09")
     private val speakRepliesKey = booleanPreferencesKey("speak_replies")
@@ -23,6 +23,10 @@ class CasperPreferences(private val context: Context) {
     private val tapToInterruptKey = booleanPreferencesKey("tap_to_interrupt")
     private val dailyBriefEnabledKey = booleanPreferencesKey("daily_brief_enabled_v09")
     private val dailyBriefHourKey = intPreferencesKey("daily_brief_hour_v09")
+    // New additive v0.9.2 key. Default FALSE intentionally prevents native LiteRT from loading in
+    // the main app process after repeated process-level crashes on the target Samsung device.
+    // The user's existing model file/path is not deleted or modified.
+    private val experimentalLocalBrainKey = booleanPreferencesKey("experimental_local_brain_v092")
 
     /**
      * Migration is intentionally read-through rather than destructive: existing v0.5-v0.8 users
@@ -42,6 +46,7 @@ class CasperPreferences(private val context: Context) {
     val tapToInterrupt: Flow<Boolean> = context.casperDataStore.data.map { it[tapToInterruptKey] ?: true }
     val dailyBriefEnabled: Flow<Boolean> = context.casperDataStore.data.map { it[dailyBriefEnabledKey] ?: true }
     val dailyBriefHour: Flow<Int> = context.casperDataStore.data.map { (it[dailyBriefHourKey] ?: 7).coerceIn(0, 23) }
+    val experimentalLocalBrain: Flow<Boolean> = context.casperDataStore.data.map { it[experimentalLocalBrainKey] ?: false }
 
     suspend fun isWakeWordEnabled(): Boolean = wakeWordEnabled.first()
     suspend fun isAssistantModeEnabled(): Boolean = assistantMode.first()
@@ -51,6 +56,7 @@ class CasperPreferences(private val context: Context) {
     suspend fun isTapToInterruptEnabled(): Boolean = tapToInterrupt.first()
     suspend fun isDailyBriefEnabled(): Boolean = dailyBriefEnabled.first()
     suspend fun dailyBriefHourNow(): Int = dailyBriefHour.first()
+    suspend fun isExperimentalLocalBrainEnabled(): Boolean = experimentalLocalBrain.first()
 
     suspend fun setAssistantModeLevel(mode: AssistantModeLevel) {
         context.casperDataStore.edit {
@@ -90,5 +96,9 @@ class CasperPreferences(private val context: Context) {
 
     suspend fun setDailyBriefHour(hour: Int) {
         context.casperDataStore.edit { it[dailyBriefHourKey] = hour.coerceIn(0, 23) }
+    }
+
+    suspend fun setExperimentalLocalBrain(enabled: Boolean) {
+        context.casperDataStore.edit { it[experimentalLocalBrainKey] = enabled }
     }
 }
