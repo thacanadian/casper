@@ -47,6 +47,9 @@ fun AssistantCenterPageV09(runtime: CasperRuntime) {
     val dailyEnabled by runtime.preferences.dailyBriefEnabled.collectAsState(initial = true)
     val dailyHour by runtime.preferences.dailyBriefHour.collectAsState(initial = 7)
     val urgentAlerts by runtime.preferences.urgentAssistantAlerts.collectAsState(initial = true)
+    val experimentalLocalBrain by runtime.preferences.experimentalLocalBrain.collectAsState(initial = false)
+    val modelPath by runtime.modelManager.modelPath.collectAsState()
+    val modelLabel by runtime.modelLabel.collectAsState()
     var message by remember { mutableStateOf("") }
 
     Column(
@@ -83,6 +86,49 @@ fun AssistantCenterPageV09(runtime: CasperRuntime) {
                     }
                 }
                 Text(modeDescription(mode), color = TextMuted, fontSize = 11.sp, lineHeight = 16.sp)
+            }
+        }
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = if (experimentalLocalBrain) Color(0xFF251610) else CasperPurple.copy(alpha = 0.08f)),
+            border = BorderStroke(1.dp, if (experimentalLocalBrain) Color(0xFFFFB45C) else CasperPurple.copy(alpha = 0.45f)),
+            shape = RoundedCornerShape(12.dp),
+        ) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("BRAIN SAFETY // V0.9.2", color = if (experimentalLocalBrain) Color(0xFFFFB45C) else CasperPurple, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
+                Text(modelLabel, color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                Text(
+                    if (experimentalLocalBrain) {
+                        "Experimental LiteRT is enabled. It may crash the Android process at the native layer; CASPER will detect an interrupted inference and force Safe Brain on the next launch."
+                    } else {
+                        "Safe Brain is the default after the local LiteRT core repeatedly killed the app process. Your downloaded model is preserved on disk but is not loaded or invoked. Direct tools, memory, connections, notifications and assistant features stay available."
+                    },
+                    color = TextMuted,
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp,
+                )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Column(Modifier.weight(1f)) {
+                        Text("EXPERIMENTAL LOCAL BRAIN", color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                        Text(if (modelPath.isNullOrBlank()) "No local model installed." else "Model file preserved and available.", color = TextMuted, fontSize = 10.sp)
+                    }
+                    Switch(
+                        checked = experimentalLocalBrain,
+                        enabled = !modelPath.isNullOrBlank(),
+                        onCheckedChange = { enabled ->
+                            scope.launch {
+                                runtime.preferences.setExperimentalLocalBrain(enabled)
+                                message = if (enabled) {
+                                    "Experimental local brain enabled. If native inference crashes, CASPER will recover into Safe Brain next launch."
+                                } else {
+                                    "Safe Brain enabled. Local model file was kept; only in-process inference was parked."
+                                }
+                            }
+                        },
+                    )
+                }
+                Text("Recommendation: leave this OFF on the current S24 build until the local model is moved into an isolated Android process.", color = TextMuted, fontSize = 10.sp, lineHeight = 15.sp)
             }
         }
 
@@ -166,7 +212,7 @@ fun AssistantCenterPageV09(runtime: CasperRuntime) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text("HANDLE IT // V0.9", color = CasperPurple, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
                 Text("Try: “Casper, handle this.”", color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                Text("CASPER injects the live accessibility screen map into context, decides whether you need an explanation or an action chain, then proceeds within the selected permission mode.", color = TextMuted, fontSize = 11.sp, lineHeight = 16.sp)
+                Text("CASPER injects the live accessibility screen map into context. Safe Brain can expose and execute explicit accessibility controls; model-driven interpretation resumes only when a stable reasoning backend is active.", color = TextMuted, fontSize = 11.sp, lineHeight = 16.sp)
             }
         }
 
