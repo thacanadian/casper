@@ -11,8 +11,8 @@ android {
         applicationId = "com.casper.ai"
         minSdk = 29
         targetSdk = 37
-        versionCode = 10
-        versionName = "0.9.1"
+        versionCode = 11
+        versionName = "0.9.2"
 
         // CASPER is currently a private build for the user's modern Samsung device.
         // Restricting to arm64 keeps sherpa-onnx's native payload from multiplying across emulator ABIs.
