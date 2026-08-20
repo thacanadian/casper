@@ -36,6 +36,15 @@ object FactExtractor {
         Pattern(Regex("(?i)\\bmy favorite ([a-z][a-z0-9 _-]{1,40}) is\\s+([^.!?]{1,140})"), null, 0.94, null),
         Pattern(Regex("(?i)\\bi(?:'m| am) working on\\s+([^.!?]{2,140})"), "active_project", 0.86, "project"),
         Pattern(Regex("(?i)\\bmy current project is\\s+([^.!?]{2,140})"), "active_project", 0.95, "project"),
+
+        // v0.9 routine layer. Only explicit "usually/typically" statements are promoted to
+        // durable routine facts; one-off plans stay in ordinary/temporary memory instead.
+        Pattern(Regex("(?i)\\bi (?:usually|typically) wake up (?:at|around)\\s+([^,.!?]{1,40})"), "usual_wake_time", 0.95, null),
+        Pattern(Regex("(?i)\\bi (?:usually|typically) (?:go to bed|fall asleep) (?:at|around)\\s+([^,.!?]{1,40})"), "usual_bed_time", 0.94, null),
+        Pattern(Regex("(?i)\\bi (?:usually|typically) (?:start work|go to work|work) (?:at|around)\\s+([^,.!?]{1,40})"), "usual_work_start", 0.93, null),
+        Pattern(Regex("(?i)\\bi (?:usually|typically) (?:go to the gym|work out|workout) (?:at|around)\\s+([^,.!?]{1,40})"), "usual_gym_time", 0.92, null),
+        Pattern(Regex("(?i)\\bmy usual (?:wake up|wake-up) time is\\s+([^,.!?]{1,40})"), "usual_wake_time", 0.97, null),
+        Pattern(Regex("(?i)\\bmy usual (?:work|workday) start time is\\s+([^,.!?]{1,40})"), "usual_work_start", 0.96, null),
     )
 
     fun extract(text: String): List<ExtractedFact> {
