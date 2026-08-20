@@ -32,13 +32,13 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.casper.ai.connections.ConnectionConfigStore
+import com.casper.ai.connections.SpotifyPkceAuthManager
 import com.casper.ai.core.CasperRuntime
 import com.casper.ai.research.ResearchClient
 import com.casper.ai.security.SecretStore
 
 private enum class ConnectionsModeV09 { ACCOUNTS, SETUP }
 
-/** Additive v0.9 wrapper: the entire v0.7/v0.8 Connections page remains untouched underneath. */
 @Composable
 fun ConnectionsPageV09(runtime: CasperRuntime) {
     var mode by remember { mutableStateOf(ConnectionsModeV09.ACCOUNTS) }
@@ -84,8 +84,8 @@ private fun ConnectionsExpansionPageV09(runtime: CasperRuntime) {
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text("CONNECTION SETUP // V0.9", color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-        Text("Public app IDs can live here. Secrets remain encrypted in the same Android Keystore vault used by earlier CASPER versions.", color = TextMuted, fontSize = 11.sp, lineHeight = 16.sp)
+        Text("CONNECTION SETUP // V0.9.1", color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Text("Public app IDs can live here. Existing secrets and OAuth tokens stay encrypted in the same Android Keystore vault used by earlier CASPER versions.", color = TextMuted, fontSize = 11.sp, lineHeight = 16.sp)
 
         SetupCardV09("MICROSOFT 365 / TEAMS", if (config.microsoftClientId.isBlank()) "Needs public Client ID" else "Client ID configured") {
             OutlinedTextField(
@@ -103,19 +103,21 @@ private fun ConnectionsExpansionPageV09(runtime: CasperRuntime) {
             }) { Text("SAVE MICROSOFT ID") }
         }
 
-        SetupCardV09("SPOTIFY", if (config.spotifyClientId.isBlank()) "Needs public Client ID" else "Client ID configured") {
+        SetupCardV09("SPOTIFY // NATIVE PKCE", if (config.spotifyClientId.isBlank()) "Needs public Client ID" else "Client ID configured · ready for Connect") {
+            Text("In the Spotify developer dashboard, add this exact Redirect URI once:", color = TextMuted, fontSize = 10.sp)
+            Text(SpotifyPkceAuthManager.REDIRECT_URI, color = CasperCyan, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
             OutlinedTextField(
                 value = spotifyId,
                 onValueChange = { spotifyId = it },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
                 label = { Text("Spotify Client ID") },
-                supportingText = { Text("Public identifier. Do not put the Spotify Client Secret in the Android app.") },
+                supportingText = { Text("Public identifier. v0.9.1 uses Authorization Code + PKCE; no Spotify Client Secret belongs in the APK.") },
             )
             Button(onClick = {
                 config.spotifyClientId = spotifyId
                 revision++
-                status = if (spotifyId.isBlank()) "Spotify Client ID removed." else "Spotify Client ID saved."
+                status = if (spotifyId.isBlank()) "Spotify Client ID removed." else "Spotify Client ID saved. Go to ACCOUNTS → Spotify → CONNECT."
             }) { Text("SAVE SPOTIFY ID") }
         }
 
@@ -151,9 +153,9 @@ private fun ConnectionsExpansionPageV09(runtime: CasperRuntime) {
             }
         }
 
-        SetupCardV09("CASPER CONNECT RELAY", if (config.oauthBrokerBaseUrl.startsWith("https://")) "Relay configured" else "Relay deployment still required") {
+        SetupCardV09("CASPER CONNECT RELAY", if (config.oauthBrokerBaseUrl.startsWith("https://")) "Relay configured" else "Still needed for Monday OAuth / Microsoft") {
             Text(
-                "Monday OAuth, Microsoft and Spotify already have the Android-side handoff architecture. Their one-tap sign-in becomes active once the private HTTPS relay/provider registrations are deployed.",
+                "Spotify no longer depends on this relay. Monday OAuth and Microsoft still use the private HTTPS relay architecture so provider secrets never ship inside the Android app.",
                 color = TextMuted,
                 fontSize = 11.sp,
                 lineHeight = 16.sp,
@@ -166,7 +168,7 @@ private fun ConnectionsExpansionPageV09(runtime: CasperRuntime) {
             ConnectionRoadmapRow("Samsung SmartThings", "Home/device automation")
             ConnectionRoadmapRow("Home Assistant", "Private smart-home control")
             ConnectionRoadmapRow("Canva", "Design/project workflows")
-            Text("These are surfaced as roadmap targets, not fake Connected buttons. CASPER will only mark a provider connected after a real authorization/token test succeeds.", color = TextMuted, fontSize = 10.sp, lineHeight = 15.sp)
+            Text("These stay roadmap targets until real authorization and health checks exist. CASPER will not fake a Connected state.", color = TextMuted, fontSize = 10.sp, lineHeight = 15.sp)
         }
 
         if (status.isNotBlank()) Text(status, color = CasperCyan, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
