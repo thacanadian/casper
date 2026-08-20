@@ -50,6 +50,8 @@ fun SystemDiagnosticsCard(runtime: CasperRuntime) {
     val accessControls = remember { AccessibilityControlPreferences(context.applicationContext) }
     var refreshCounter by remember { mutableStateOf(0) }
     val modelPath by runtime.modelManager.modelPath.collectAsState()
+    val experimentalLocalBrain by runtime.preferences.experimentalLocalBrain.collectAsState(initial = false)
+    val modelLabel by runtime.modelLabel.collectAsState()
 
     var screenAwareness by remember(refreshCounter) { mutableStateOf(accessControls.screenAwareness) }
     var semanticTaps by remember(refreshCounter) { mutableStateOf(accessControls.semanticTaps) }
@@ -59,7 +61,9 @@ fun SystemDiagnosticsCard(runtime: CasperRuntime) {
     var sensitiveProtection by remember(refreshCounter) { mutableStateOf(accessControls.protectSensitiveFields) }
     var detailedMaps by remember(refreshCounter) { mutableStateOf(accessControls.detailedScreenMaps) }
 
-    val rows = remember(refreshCounter, modelPath) { buildDiagnostics(context, runtime, modelPath) }
+    val rows = remember(refreshCounter, modelPath, experimentalLocalBrain, modelLabel) {
+        buildDiagnostics(context, runtime, modelPath, experimentalLocalBrain, modelLabel)
+    }
     val ready = rows.count { it.ready }
 
     Card(
@@ -70,7 +74,7 @@ fun SystemDiagnosticsCard(runtime: CasperRuntime) {
     ) {
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("SYSTEM DIAGNOSTICS // V0.9.1", color = CasperCyan, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
+                Text("SYSTEM DIAGNOSTICS // V0.9.2", color = CasperCyan, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
                 Text("$ready/${rows.size} READY", color = if (ready == rows.size) CasperCyan else PurpleDiagnostic, fontFamily = FontFamily.Monospace, fontSize = 9.sp)
             }
             rows.forEach { row ->
@@ -134,7 +138,13 @@ private fun AccessibilityToggle(title: String, detail: String, checked: Boolean,
 
 private data class DiagnosticRow(val label: String, val ready: Boolean, val detail: String = "")
 
-private fun buildDiagnostics(context: Context, runtime: CasperRuntime, modelPath: String?): List<DiagnosticRow> {
+private fun buildDiagnostics(
+    context: Context,
+    runtime: CasperRuntime,
+    modelPath: String?,
+    experimentalLocalBrain: Boolean,
+    modelLabel: String,
+): List<DiagnosticRow> {
     val secrets = SecretStore(context.applicationContext)
     val google = GoogleSessionStore(context.applicationContext)
     val config = ConnectionConfigStore(context.applicationContext)
@@ -152,7 +162,7 @@ private fun buildDiagnostics(context: Context, runtime: CasperRuntime, modelPath
 
     return listOf(
         DiagnosticRow("Network", internet, if (internet) "Android reports validated internet access" else "No validated internet route reported by Android"),
-        DiagnosticRow("Live Web Search", research.hasSearchProvider(), if (research.hasSearchProvider()) "${research.searchProviderLabel()} search configured" else "Add Tavily or Brave in Connections → More Setup"),
+        DiagnosticRow("Live Web Search", research.hasSearchProvider(), if (research.hasSearchProvider()) "${research.searchProviderLabel()} search configured" else "Safe Brain can still use keyless Wikipedia fallback; add Tavily/Brave for broader live search"),
         DiagnosticRow("CASPER Mind", true, "${mind.currentFacts} current facts · ${mind.entities} entities · ${mind.corrections} corrections · ${conversation.messagesLast24h} messages/24h"),
         DiagnosticRow("Microphone", mic, if (mic) "Wake / voice input permitted" else "Grant microphone permission"),
         DiagnosticRow("CASPER Voice", voice != null, voice?.let { "${it.locale} · ${if (it.networkRequired) "network" else "local"} · ${it.preset} · ${it.voiceName}" } ?: "Android TTS initializing"),
@@ -160,7 +170,8 @@ private fun buildDiagnostics(context: Context, runtime: CasperRuntime, modelPath
         DiagnosticRow("Device Control", accessibility, if (accessibility) "Accessibility service connected; granular controls available below" else "Enable CASPER Accessibility Service"),
         DiagnosticRow("Notification Intelligence", notificationAccess, if (notificationAccess) "Priority triage, digest, dismissal, action hints and supported direct replies available" else "Enable notification access"),
         DiagnosticRow("Wake core", WakeWordModelManager(context.applicationContext).isInstalled(), "Local `Casper` keyword model"),
-        DiagnosticRow("Local reasoning core", !modelPath.isNullOrBlank(), if (modelPath.isNullOrBlank()) "Install Lite or Full local brain" else "${runtime.modelManager.modelSizeBytes() / (1024 * 1024)} MB installed · v0.9.1 stability guard active"),
+        DiagnosticRow("Reasoning safety", true, "$modelLabel · ${if (experimentalLocalBrain) "EXPERIMENTAL native inference enabled" else "Safe Brain default"}"),
+        DiagnosticRow("Local model file", !modelPath.isNullOrBlank(), if (modelPath.isNullOrBlank()) "Optional: install Lite or Full local brain" else "${runtime.modelManager.modelSizeBytes() / (1024 * 1024)} MB preserved on disk${if (!experimentalLocalBrain) " · parked, not loaded" else " · experimental load requested"}"),
         DiagnosticRow("Google / Gmail", google.hasFullCapability(), if (google.hasFullCapability()) google.session()?.accountEmail.orEmpty() else if (google.hasReadAccess()) "Reconnect to approve current scopes" else "Connect from Connections Hub"),
         DiagnosticRow("GitHub", secrets.has(SecretStore.GITHUB_TOKEN), if (secrets.has(SecretStore.GITHUB_TOKEN)) "Encrypted OAuth token available" else "CASPER OAuth app is pre-provisioned · tap Connect"),
         DiagnosticRow("Monday.com", secrets.has(SecretStore.MONDAY_API_TOKEN), if (secrets.has(SecretStore.MONDAY_API_TOKEN)) "Encrypted connection token available" else "Connect/token setup required"),
