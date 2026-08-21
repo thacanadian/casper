@@ -1,8 +1,11 @@
 package com.casper.ai.tools
 
+import android.content.Context
 import com.casper.ai.permissions.ActionRisk
 
-class ToolRegistry(private val router: ToolRouter) {
+class ToolRegistry(private val router: ToolRouter, context: Context) {
+    private val clock = ClockToolExecutor(context.applicationContext)
+
     private val risks = mapOf(
         "android.open_app" to ActionRisk.LOW,
         "android.open_url" to ActionRisk.LOW,
@@ -18,6 +21,14 @@ class ToolRegistry(private val router: ToolRouter) {
         "android.type_text" to ActionRisk.SENSITIVE,
         "android.navigate" to ActionRisk.LOW,
         "android.set_alarm" to ActionRisk.WRITE,
+        "android.set_timer" to ActionRisk.LOW,
+        "android.show_timers" to ActionRisk.READ_ONLY,
+        "android.open_clock" to ActionRisk.LOW,
+        "android.stopwatch.prepare" to ActionRisk.LOW,
+        "android.stopwatch.start" to ActionRisk.LOW,
+        "android.stopwatch.stop" to ActionRisk.LOW,
+        "android.stopwatch.status" to ActionRisk.READ_ONLY,
+        "android.stopwatch.reset" to ActionRisk.LOW,
         "android.share_text" to ActionRisk.SENSITIVE,
         "android.dial" to ActionRisk.LOW,
         "android.compose_sms" to ActionRisk.SENSITIVE,
@@ -69,7 +80,7 @@ class ToolRegistry(private val router: ToolRouter) {
         return call.copy(risk = risk)
     }
 
-    fun execute(call: ToolCall): ToolResult = router.execute(call)
+    fun execute(call: ToolCall): ToolResult = clock.execute(call) ?: router.execute(call)
 
     fun catalog(): String = """
 android.open_app(name) - Open an installed Android app.
@@ -85,7 +96,15 @@ android.swipe(start_x,start_y,end_x,end_y,duration_ms) - Perform an exact access
 android.scroll(direction) - Scroll the active screen; direction is up or down.
 android.type_text(text) - Enter text into the focused/available editable field. Requires confirmation.
 android.navigate(destination) - Open navigation to a destination.
-android.set_alarm(time) - Open Android alarm creation for a requested time. Requires confirmation.
+android.set_alarm(time) - Open Android alarm creation for a requested clock time. Requires confirmation.
+android.set_timer(seconds,label) - Start a countdown through Android's real Clock/AlarmClock timer contract. Use seconds as an integer. No confirmation needed.
+android.show_timers() - Open the Android Clock timer screen.
+android.open_clock() - Open the installed Clock app when available.
+android.stopwatch.prepare(label) - Prepare CASPER's persistent stopwatch but do not start it. Use when the user says things like “time me” and clearly expects a follow-up start command.
+android.stopwatch.start() - Start/resume CASPER's stopwatch. If the user previously said “time me” and now says “start/go”, use this.
+android.stopwatch.stop() - Stop CASPER's running stopwatch and return the elapsed time.
+android.stopwatch.status() - Report current/last stopwatch elapsed time.
+android.stopwatch.reset() - Clear the CASPER stopwatch.
 android.share_text(text,subject) - Open Android's share sheet with requested text. Requires confirmation.
 android.dial(number) - Open the dialer with a number prefilled; does not place the call automatically.
 android.compose_sms(number,body) - Open the SMS composer with a recipient/body; does not send automatically. Requires confirmation.

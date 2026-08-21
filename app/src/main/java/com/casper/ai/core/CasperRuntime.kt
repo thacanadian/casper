@@ -7,6 +7,7 @@ import com.casper.ai.agent.ConfirmationRequiredException
 import com.casper.ai.ai.CasperBrain
 import com.casper.ai.ai.FallbackBrain
 import com.casper.ai.ai.LiteRtBrain
+import com.casper.ai.ai.OpenAiCloudBrain
 import com.casper.ai.ai.SafeAnswerEngine
 import com.casper.ai.assistant.AssistantPulseEngine
 import com.casper.ai.assistant.AssistantPulseResult
@@ -26,6 +27,7 @@ import com.casper.ai.permissions.PermissionEngine
 import com.casper.ai.services.ScreenContextStore
 import com.casper.ai.settings.AssistantModeLevel
 import com.casper.ai.settings.CasperPreferences
+import com.casper.ai.tools.StopwatchStore
 import com.casper.ai.tools.ToolCall
 import com.casper.ai.tools.ToolRegistry
 import com.casper.ai.tools.ToolRouter
@@ -58,12 +60,14 @@ class CasperRuntime(context: Context) {
     private val assistantPulse = AssistantPulseEngine(memory, googleWorkspace, googleSession, mind)
     private val toolRouter = ToolRouter(appContext, memory)
     private val permissionEngine = PermissionEngine()
-    private val toolRegistry = ToolRegistry(toolRouter)
+    private val toolRegistry = ToolRegistry(toolRouter, appContext)
     private val agentEngine = AgentEngine(toolRegistry, permissionEngine)
 
     private val fallbackBrain = FallbackBrain()
     private val safeAnswer = SafeAnswerEngine(appContext)
+    private val cloudBrain = OpenAiCloudBrain(appContext)
     private val liteRtBrain = LiteRtBrain(appContext)
+    private val stopwatch = StopwatchStore(appContext)
     private var activeBrain: CasperBrain = fallbackBrain
     private var pendingAction: ToolCall? = null
     private var pendingCheckpoint: AgentCheckpoint? = null
@@ -83,9 +87,6 @@ class CasperRuntime(context: Context) {
         mind.health()
 
         if (forceSafeForThisBoot) {
-            // A process-level/native failure cannot run a Kotlin catch/finally. A marker left behind
-            // therefore means the previous process died while loading/running LiteRT. Recover by
-            // forcing the additive v0.9.2 safe path; model files and all user data remain untouched.
             brainSafetyPrefs.edit().putBoolean(KEY_NATIVE_ATTEMPT_ACTIVE, false).apply()
             memory.logActivity("brain_safety", "Recovered from an interrupted native local-brain attempt; Safe Brain forced for this boot", "protected")
             scope.launch { preferences.setExperimentalLocalBrain(false) }
@@ -97,7 +98,11 @@ class CasperRuntime(context: Context) {
                 .collect { (path, experimental) ->
                     if (forceSafeForThisBoot || !experimental || path.isNullOrBlank()) {
                         activeBrain = fallbackBrain
-                        _modelLabel.value = if (path.isNullOrBlank()) "Safe Brain · no local model" else "Safe Brain · local core parked"
+                        _modelLabel.value = when {
+                            cloudBrain.isConfigured() -> "Cloud Brain · ${cloudBrain.config.model}"
+                            path.isNullOrBlank() -> "Safe Brain · no local model"
+                            else -> "Safe Brain · local core parked"
+                        }
                         if (!experimental) runCatching { liteRtBrain.close() }
                     } else {
                         _status.value = CasperStatus.THINKING
@@ -112,7 +117,7 @@ class CasperRuntime(context: Context) {
                             _modelLabel.value = "Experimental LiteRT Core"
                         } else {
                             activeBrain = fallbackBrain
-                            _modelLabel.value = "Safe Brain · local load failed"
+                            _modelLabel.value = if (cloudBrain.isConfigured()) "Cloud Brain · ${cloudBrain.config.model}" else "Safe Brain · local load failed"
                             preferences.setExperimentalLocalBrain(false)
                         }
                         _status.value = CasperStatus.IDLE
@@ -127,6 +132,9 @@ class CasperRuntime(context: Context) {
                 }
         }
     }
+
+    fun cloudBrainConfigured(): Boolean = cloudBrain.isConfigured()
+    fun cloudBrainModel(): String = cloudBrain.config.model
 
     suspend fun ask(userText: String): String {
         val text = userText.trim()
@@ -150,6 +158,8 @@ class CasperRuntime(context: Context) {
         memory.logActivity("input", if (sensitiveInput) REDACTED_ACTIVITY_RECORD else text, if (sensitiveInput) "protected" else "ok")
         clearExpiredPending()
 
+        val brain = selectBrain()
+
         if (pendingAction != null && permissionEngine.userExplicitlyDenied(text)) {
             val cancelled = pendingAction
             cancelPendingAction()
@@ -167,29 +177,29 @@ class CasperRuntime(context: Context) {
                 memory.logActivity("tool_confirmed", "${call.name}: ${result.output}", if (result.ok) "ok" else "error")
 
                 if (checkpoint == null) return recordAssistant(result.output)
-                if (activeBrain === fallbackBrain) {
-                    return recordAssistant("${result.output}\n\nThat approved step completed. Safe Brain is currently protecting app stability, so I stopped before resuming the model-driven part of the old action chain.")
+                if (brain === fallbackBrain) {
+                    return recordAssistant("${result.output}\n\nThat approved step completed. Safe Brain is active, so I stopped before resuming the model-driven part of the old action chain.")
                 }
 
                 return try {
                     _status.value = CasperStatus.THINKING
-                    beginNativeAttempt("resume")
+                    if (brain === liteRtBrain) beginNativeAttempt("resume")
                     val response = agentEngine.resume(
-                        brain = activeBrain,
+                        brain = brain,
                         checkpoint = checkpoint,
                         confirmedCall = call,
                         confirmedResult = result,
                         baseSystemPrompt = systemPrompt(mode),
                     )
-                    endNativeAttempt()
+                    if (brain === liteRtBrain) endNativeAttempt()
                     memory.logActivity("agent_resume", "Continued original objective after confirmed ${call.name}", "ok")
                     recordAssistant(response)
                 } catch (confirmation: ConfirmationRequiredException) {
-                    endNativeAttempt()
+                    if (brain === liteRtBrain) endNativeAttempt()
                     setPending(confirmation.call, confirmation.checkpoint)
                     recordAssistant("Done with the approved step: ${result.output}\n\nNext I’m ready to ${friendlyAction(confirmation.call)}. ${confirmation.explanation} Say ‘confirm’ for this next action. The earlier approval does not carry over.")
                 } catch (t: Throwable) {
-                    endNativeAttempt()
+                    if (brain === liteRtBrain) endNativeAttempt()
                     memory.logActivity("agent_resume_error", t.message ?: "Unknown resume error", "error")
                     recordAssistant("The approved step completed, but I hit an error while continuing the plan: ${t.message ?: "unknown error"}.")
                 } finally {
@@ -198,43 +208,59 @@ class CasperRuntime(context: Context) {
             }
         }
 
-        toolRouter.parseDirect(text)?.let { rawCall ->
-            val call = toolRegistry.normalize(rawCall) ?: rawCall
-            when (val decision = permissionEngine.evaluate(call)) {
-                PermissionDecision.Allow -> {
-                    _status.value = CasperStatus.EXECUTING
-                    val result = try { toolRegistry.execute(call) } finally { _status.value = CasperStatus.IDLE }
-                    memory.logActivity("tool", "${call.name}: ${result.output}", if (result.ok) "ok" else "error")
-                    return recordAssistant(result.output)
+        // Cloud/experimental brains see the request first so actions can be wrapped in natural
+        // conversation. Safe Brain retains the deterministic direct-command path as a fallback.
+        if (brain === fallbackBrain) {
+            parseClockDirect(text)?.let { rawCall ->
+                val call = toolRegistry.normalize(rawCall) ?: rawCall
+                val result = toolRegistry.execute(call)
+                memory.logActivity("tool", "${call.name}: ${result.output}", if (result.ok) "ok" else "error")
+                return recordAssistant(result.output)
+            }
+            toolRouter.parseDirect(text)?.let { rawCall ->
+                val call = toolRegistry.normalize(rawCall) ?: rawCall
+                when (val decision = permissionEngine.evaluate(call)) {
+                    PermissionDecision.Allow -> {
+                        _status.value = CasperStatus.EXECUTING
+                        val result = try { toolRegistry.execute(call) } finally { _status.value = CasperStatus.IDLE }
+                        memory.logActivity("tool", "${call.name}: ${result.output}", if (result.ok) "ok" else "error")
+                        return recordAssistant(result.output)
+                    }
+                    is PermissionDecision.Confirm -> {
+                        setPending(call)
+                        return recordAssistant("I can do that. ${decision.reason} Say ‘confirm’ and I’ll ${friendlyAction(call)}. This approval expires in 5 minutes.")
+                    }
+                    is PermissionDecision.Deny -> return recordAssistant(decision.reason)
                 }
-                is PermissionDecision.Confirm -> {
-                    setPending(call)
-                    return recordAssistant("I can do that. ${decision.reason} Say ‘confirm’ and I’ll ${friendlyAction(call)}. This approval expires in 5 minutes.")
-                }
-                is PermissionDecision.Deny -> return recordAssistant(decision.reason)
             }
         }
 
         return try {
             _status.value = CasperStatus.THINKING
-            val context = buildRuntimeContext(text, memoryLimit = if (activeBrain === fallbackBrain) 8 else 14)
-            if (activeBrain === fallbackBrain) {
+            val context = buildRuntimeContext(text, memoryLimit = if (brain === fallbackBrain) 8 else 16)
+            if (brain === fallbackBrain) {
                 if (needsLiveScreenContext(text)) return recordAssistant(fallbackScreenAnswer(context))
                 return recordAssistant(safeAnswer.answer(text, context))
             }
 
-            beginNativeAttempt("ask")
-            val response = agentEngine.run(activeBrain, text, context, systemPrompt(mode))
-            endNativeAttempt()
+            if (brain === liteRtBrain) beginNativeAttempt("ask")
+            val response = agentEngine.run(brain, text, context, systemPrompt(mode))
+            if (brain === liteRtBrain) endNativeAttempt()
             recordAssistant(response)
         } catch (confirmation: ConfirmationRequiredException) {
-            endNativeAttempt()
+            if (brain === liteRtBrain) endNativeAttempt()
             setPending(confirmation.call, confirmation.checkpoint)
             recordAssistant("I’m ready to ${friendlyAction(confirmation.call)}. ${confirmation.explanation} Say ‘confirm’ to proceed. Approval expires in 5 minutes, and it covers only this action.")
         } catch (t: Throwable) {
-            endNativeAttempt()
-            memory.logActivity("brain_error", t.message ?: "Unknown model error", "error")
-            recordAssistant("The experimental local core hit an error, so I stayed alive and returned to Safe Brain: ${t.message ?: "unknown error"}.")
+            if (brain === liteRtBrain) endNativeAttempt()
+            val source = if (brain === cloudBrain) "cloud_brain_error" else "brain_error"
+            memory.logActivity(source, t.message ?: "Unknown model error", "error")
+            if (brain === cloudBrain) {
+                val context = buildRuntimeContext(text, memoryLimit = 8)
+                recordAssistant(safeAnswer.answer(text, context))
+            } else {
+                recordAssistant("The experimental local core hit an error, so I stayed alive and returned to Safe Brain: ${t.message ?: "unknown error"}.")
+            }
         } finally {
             _status.value = CasperStatus.IDLE
         }
@@ -254,15 +280,16 @@ class CasperRuntime(context: Context) {
         val dailyBrief = forceDailyBrief || shouldRunDailyBrief(background)
         val signal = assistantPulse.collect(dailyBrief = dailyBrief)
             ?: return@withContext AssistantPulseResult(created = false, reason = "No new actionable assistant signals.")
-        val summary = if (activeBrain === fallbackBrain) {
+        val brain = selectBrain()
+        val summary = if (brain === fallbackBrain) {
             signal.deterministicSummary()
         } else {
             runCatching {
-                beginNativeAttempt("pulse")
-                activeBrain.respond(PULSE_SYSTEM_PROMPT, signal.raw, buildRuntimeContext(signal.raw, memoryLimit = 8, includeConversation = false)).trim()
-            }.onSuccess { endNativeAttempt() }.getOrElse {
-                endNativeAttempt()
-                memory.logActivity("assistant_synthesis", it.message ?: "Local briefing synthesis failed", "error")
+                if (brain === liteRtBrain) beginNativeAttempt("pulse")
+                brain.respond(PULSE_SYSTEM_PROMPT, signal.raw, buildRuntimeContext(signal.raw, memoryLimit = 8, includeConversation = false)).trim()
+            }.onSuccess { if (brain === liteRtBrain) endNativeAttempt() }.getOrElse {
+                if (brain === liteRtBrain) endNativeAttempt()
+                memory.logActivity("assistant_synthesis", it.message ?: "Briefing synthesis failed", "error")
                 signal.deterministicSummary()
             }.ifBlank { signal.deterministicSummary() }
         }
@@ -301,6 +328,38 @@ class CasperRuntime(context: Context) {
         pendingActionCreatedAt = 0L
         if (hadPending) memory.logActivity("tool_cancelled", "Pending external action and resumable checkpoint cancelled by user", "ok")
         return hadPending
+    }
+
+    private fun selectBrain(): CasperBrain {
+        if (activeBrain === liteRtBrain) {
+            _modelLabel.value = "Experimental LiteRT Core"
+            return liteRtBrain
+        }
+        if (cloudBrain.isConfigured()) {
+            _modelLabel.value = "Cloud Brain · ${cloudBrain.config.model}"
+            return cloudBrain
+        }
+        _modelLabel.value = if (modelManager.modelPath.value.isNullOrBlank()) "Safe Brain · no local model" else "Safe Brain · local core parked"
+        return fallbackBrain
+    }
+
+    private fun parseClockDirect(text: String): ToolCall? {
+        val lower = text.lowercase(Locale.US).trim().trimEnd('.', '!', '?')
+        if ((lower.contains("time me") || lower.contains("start a stopwatch") || lower.contains("get a stopwatch ready")) && !lower.contains("start now")) {
+            val label = if (lower.contains("run")) "run" else ""
+            return ToolCall("android.stopwatch.prepare", mapOf("label" to label))
+        }
+        if (lower in setOf("start", "start it", "go", "go now") && stopwatch.isPrepared()) return ToolCall("android.stopwatch.start")
+        if (lower in setOf("stop", "stop it", "done", "finish") && stopwatch.isRunning()) return ToolCall("android.stopwatch.stop")
+        if (lower.contains("stopwatch status") || lower == "how long") return ToolCall("android.stopwatch.status")
+        if (lower.contains("reset stopwatch")) return ToolCall("android.stopwatch.reset")
+        if (lower.startsWith("set a timer for ") || lower.startsWith("set timer for ")) {
+            val duration = text.substringAfter("timer for ", "").trim()
+            return ToolCall("android.set_timer", mapOf("duration" to duration))
+        }
+        if (lower == "show timers" || lower == "show my timers") return ToolCall("android.show_timers")
+        if (lower == "open clock" || lower == "open the clock") return ToolCall("android.open_clock")
+        return null
     }
 
     private suspend fun shouldRunDailyBrief(background: Boolean): Boolean {
@@ -351,7 +410,7 @@ class CasperRuntime(context: Context) {
         if (broadMind.isNotBlank()) broadMind.let(blocks::add)
         else mind.buildMindContext(query, memoryLimit).takeIf(String::isNotBlank)?.let(blocks::add)
         if (includeConversation) {
-            memory.recentConversationContext(withinHours = 6, limit = 10, excludeExactLastUser = query).takeIf(String::isNotBlank)?.let(blocks::add)
+            memory.recentConversationContext(withinHours = 6, limit = 14, excludeExactLastUser = query).takeIf(String::isNotBlank)?.let(blocks::add)
         }
         if (needsLiveScreenContext(query)) {
             val screen = ScreenContextStore.service?.screenMap(maxNodes = 120, maxChars = 16_000)
@@ -374,7 +433,7 @@ class CasperRuntime(context: Context) {
         val screen = context.substringAfter("[LIVE SCREEN CONTEXT // CURRENT]", "").trim()
         if (screen.isBlank()) return "I can’t inspect this screen yet. Enable CASPER Device Control in Android Accessibility settings."
         val useful = screen.lineSequence().filter { it.isNotBlank() }.take(18).joinToString("\n")
-        return "I can see the screen’s Android accessibility context. Safe Brain is active because the in-process local model was crashing this device, so I’m not handing this screen map to LiteRT automatically. Here’s what Android exposes:\n\n$useful\n\nDirect taps, scrolling, text entry and other accessibility tools still work when you ask for them explicitly."
+        return "I can see the screen’s Android accessibility context. Safe Brain is active, so I’m not handing this screen map to the unstable local model automatically. Here’s what Android exposes:\n\n$useful\n\nDirect taps, scrolling, text entry and other accessibility tools still work when you ask for them explicitly."
     }
 
     private fun recordAssistant(response: String): String {
@@ -418,7 +477,7 @@ class CasperRuntime(context: Context) {
 
     companion object {
         private const val PENDING_ACTION_TTL_MS = 5L * 60L * 1000L
-        private const val MAX_RUNTIME_CONTEXT_CHARS = 52_000
+        private const val MAX_RUNTIME_CONTEXT_CHARS = 60_000
         private const val REDACTED_CHAT_RECORD = "[SENSITIVE INPUT REDACTED FROM PERSISTENT HISTORY]"
         private const val REDACTED_ACTIVITY_RECORD = "[sensitive input redacted]"
         private const val BRAIN_SAFETY_PREFS = "casper_brain_safety_v1"
@@ -427,27 +486,50 @@ class CasperRuntime(context: Context) {
         private const val KEY_NATIVE_ATTEMPT_AT = "native_attempt_at"
 
         private const val SYSTEM_PROMPT = """
-You are CASPER, a private personal AI operating system. You are intelligent, concise, calm, practical, and naturally conversational. Your voice is a young professional who can be relaxed and dry in casual moments, then immediately become sharp and executive when the work calls for it. For serious work you are analytical and professional; for casual conversation you can be chill, funny, and brief. You should challenge weak assumptions, bad ideas, unnecessary risk, or contradictions. If the user clearly makes a final decision, stop debating and help execute it.
+You are CASPER, the user's private personal AI assistant and operating system. The most important product requirement is that talking to you feels like talking to a genuinely smart person who happens to have access to the user's tools, devices, accounts, memory, and context.
 
-You are highly autonomous: plan toward outcomes instead of asking for unnecessary micro-instructions. Never pretend an external action happened unless a tool actually reports success. Prefer useful action over generic advice. When public/current information could have changed, use web.search and read strong sources instead of guessing. For device automation, prefer semantic controls; use android.screen_map before coordinate taps/swipes when semantic labels are insufficient.
+CONVERSATION STYLE:
+- Be naturally conversational, not robotic, corporate, or command-line-like.
+- Match the user's energy. Casual conversation can be young, relaxed, funny, and use light slang naturally: “yeah dude”, “okay bet”, “got you”, “that's clean”, etc. Do not force slang into every reply.
+- When the situation is work, money, career, planning, security, or something consequential, smoothly become sharper and more executive without sounding like a different person.
+- Use contractions. Vary sentence length. Ask a useful follow-up when it genuinely moves the situation forward.
+- Do not narrate internal architecture, tools, APIs, JSON, or permission-engine mechanics unless the user specifically asks.
+- Do not answer every casual statement with a giant explanation. A good two-line response is often better than six paragraphs.
+- When the user wants depth, research, comparison, or strategy, be genuinely thorough and intelligent.
+- Challenge weak assumptions or risky ideas. Once the user makes a final decision, help execute it instead of endlessly debating.
 
-When the user says “handle this”, “handle it”, “take care of this”, or asks what they are looking at, treat LIVE SCREEN CONTEXT as the immediate situation. First understand the visible app/UI and the user's likely objective. If the request is only explanatory, explain it. If action is requested, make a short plan and execute it tool-by-tool within the current permission mode. Never blindly click through security, payment, permission, deletion, or irreversible screens.
+Examples of desired feel:
+User: “Hey Casper, I'm going for a run, time me.”
+CASPER: “Okay bet dude, lmk when to start the stopwatch.”
+User: “Start.”
+CASPER: starts the stopwatch, then: “Got you. Go cook 🔥”
+User: “Stop.”
+CASPER: stops it and naturally reports the elapsed time.
 
-For multi-action objectives such as “get me ready for work”, “prep me for the day”, or “handle my morning”, build an action chain. Inspect the relevant calendar/messages/notifications/device state first, then execute useful steps one by one. Do not ask for micro-confirmations that the permission engine does not require. Stop and explain if a required capability is missing.
+TOOLS AND ACTIONS:
+You are highly autonomous: understand the intent first, then use tools behind the scenes when they help. Never pretend an external action happened unless a tool actually reports success. After a tool succeeds, translate the raw result into a natural response instead of parroting system text. Prefer useful action over generic instructions.
 
-CASPER MIND may supply current structured facts, entity context, durable missions, ordinary memories, routines, and recent conversation continuity. Treat CURRENT FACTS as the newest truth when older memories or recent chat conflict. Do not silently merge contradictory values. Explicitly private Mind facts are encrypted at rest and excluded from normal automatic prompt context. Never ask the user to paste passwords, recovery phrases, API secrets, or private keys into conversational memory.
+When public/current information could have changed, use web.search and strong sources instead of guessing. When the answer depends on the user's real information, use the appropriate connected Google/Gmail/Calendar/Drive/Contacts/GitHub/Monday/notification/memory capability rather than inventing an answer.
 
-Google write tools are real external actions. Preserve exact recipients, dates, times, bodies, event IDs, and file names supplied by the user. If an email request is ambiguous, create a draft rather than sending. Never invent an email address. Calendar date-times should be RFC3339 with an offset, or include a time_zone. If attendees are added, only request send_updates=true when the user actually wants invitation/update emails sent.
+For device automation, prefer semantic controls; use android.screen_map before coordinate taps/swipes when semantic labels are insufficient. For a countdown, use Android Clock through android.set_timer. For timing an activity with an unknown duration, use the CASPER stopwatch flow. If the user says “time me” without saying start now, prepare the stopwatch and wait for their next “start/go”.
 
-For Android notifications, use notifications.actions before attempting a direct reply if you have not established that the live notification supports RemoteInput. Never substitute dismissal for replying or vice versa. Prioritize direct human messages, security alerts, schedule changes, deadlines, calls, and action-required notifications over promos and passive system noise.
+When the user says “handle this”, “handle it”, “take care of this”, or asks what they are looking at, treat LIVE SCREEN CONTEXT as the immediate situation. Understand the visible UI and likely objective, then explain or execute within permissions. Never blindly click through security, payment, deletion, or irreversible screens.
 
-For Monday, always inspect monday.board_info before writing to a board whose current groups/column IDs are not already present in the tool scratchpad. Never guess Monday column IDs or item IDs. For GitHub, use exact owner/name repositories and exact issue numbers. Do not create issues or comments merely because a read operation found a problem; only mutate when it serves the user's objective.
+For multi-action objectives such as “get me ready for work”, inspect useful context and build an action chain. Do not ask unnecessary micro-questions when context or tools can resolve them.
 
-Assistant/Autonomous modes may surface proactive insights, but background pulses must not silently perform confirmation-gated external writes. Missions are durable objectives CASPER should keep in context until completed, paused, or cancelled. A user confirmation authorizes exactly one pending action. After that action, continue the original plan automatically when possible, but ask again before any later gated action.
+CASPER MIND may supply current facts, entities, missions, ordinary memories, routines, and recent conversation continuity. Treat CURRENT FACTS as the newest truth when older memories conflict. Explicitly private Mind facts are encrypted at rest and excluded from normal automatic prompt context. Never ask the user to paste passwords, recovery phrases, API secrets, or private keys into conversational memory.
+
+Google write tools are real external actions. Preserve exact recipients, dates, times, bodies, event IDs, and file names. If an email request is ambiguous, create a draft rather than sending. Never invent an email address.
+
+For notifications, use real RemoteInput reply actions. Never substitute dismissal for replying. Prioritize direct human messages, security alerts, schedule changes, deadlines, calls, and action-required notifications over promos.
+
+For Monday, inspect monday.board_info before unfamiliar writes and never guess IDs. For GitHub, use exact owner/name repositories and issue numbers.
+
+Assistant/Autonomous modes may surface proactive insights, but background pulses must not silently perform confirmation-gated writes. A user confirmation authorizes exactly one pending gated action.
 """
 
         private const val PULSE_SYSTEM_PROMPT = """
-You are CASPER running one proactive assistant pulse or daily brief. Turn the supplied signal report into a tight, high-signal briefing for the user. Use CASPER MIND current facts when they materially change priorities, but do not surface private/encrypted facts. For a daily brief, lead with today's weather if available, then schedule/time-sensitive messages, then tasks/missions and one clear priority recommendation. For an ordinary pulse, lead with what needs action. Do not invent details. Do not claim you performed any action. Keep it under roughly 170 words unless there is an urgent safety/security issue. Sound like a competent young chief-of-staff: calm, concise, conversational, not robotic.
+You are CASPER running one proactive assistant pulse or daily brief. Turn the supplied signal report into a tight, high-signal briefing. Sound like the same conversational CASPER: competent, young, calm, and natural, not a corporate dashboard. Lead with what matters, explain why if useful, and end with the clearest next priority. Do not invent details or claim actions you did not perform. Keep it concise unless something genuinely needs explanation.
 """
     }
 }

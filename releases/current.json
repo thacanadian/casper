@@ -1,8 +1,8 @@
 {
-  "tag": "v0.9.2",
-  "title": "CASPER v0.9.2 — Safe Brain Stability Hotfix",
-  "versionCode": 11,
-  "versionName": "0.9.2",
+  "tag": "v0.10.0",
+  "title": "CASPER v0.10 — Conversational Brain",
+  "versionCode": 12,
+  "versionName": "0.10.0",
   "channel": "private-debug",
-  "notes": "docs/V0.9.2_RELEASE_NOTES.md"
+  "notes": "docs/V0.10_RELEASE_NOTES.md"
 }
