@@ -15,8 +15,8 @@ import javax.crypto.spec.GCMParameterSpec
  * Ciphertext lives in private SharedPreferences; the AES key never leaves Android Keystore.
  */
 class SecretStore(context: Context) {
-    // IMPORTANT: keep this preference file and key alias stable across upgrades. v0.9 adds slots;
-    // it does not migrate/reset any existing credentials.
+    // IMPORTANT: keep this preference file and key alias stable across upgrades. v0.10 only adds
+    // another encrypted slot; it does not migrate/reset any existing credentials.
     private val prefs = context.getSharedPreferences("casper_secret_ciphertexts", Context.MODE_PRIVATE)
     private val keyStore = KeyStore.getInstance(KEYSTORE).apply { load(null) }
 
@@ -69,6 +69,7 @@ class SecretStore(context: Context) {
     }
 
     companion object {
+        const val OPENAI_API_KEY = "openai_api_key"
         const val BRAVE_SEARCH_KEY = "brave_search_api_key"
         const val TAVILY_SEARCH_KEY = "tavily_search_api_key"
         const val HUGGING_FACE_TOKEN = "hugging_face_token"
