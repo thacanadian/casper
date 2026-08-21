@@ -31,6 +31,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.casper.ai.ai.CloudBrainConfig
+import com.casper.ai.ai.OpenAiCloudBrain
 import com.casper.ai.connections.ConnectionConfigStore
 import com.casper.ai.connections.SpotifyPkceAuthManager
 import com.casper.ai.core.CasperRuntime
@@ -74,9 +76,13 @@ private fun ConnectionsExpansionPageV09(runtime: CasperRuntime) {
     val config = remember { ConnectionConfigStore(context) }
     val secrets = remember { SecretStore(context) }
     val research = remember { ResearchClient(secrets) }
+    val cloudBrain = remember { OpenAiCloudBrain(context) }
     var microsoftId by remember { mutableStateOf(config.microsoftClientId) }
     var spotifyId by remember { mutableStateOf(config.spotifyClientId) }
     var tavilyKey by remember { mutableStateOf("") }
+    var openAiKey by remember { mutableStateOf("") }
+    var cloudEnabled by remember { mutableStateOf(cloudBrain.config.enabled) }
+    var cloudModel by remember { mutableStateOf(cloudBrain.config.model) }
     var status by remember { mutableStateOf("") }
     var revision by remember { mutableStateOf(0) }
 
@@ -84,8 +90,80 @@ private fun ConnectionsExpansionPageV09(runtime: CasperRuntime) {
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text("CONNECTION SETUP // V0.9.1", color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-        Text("Public app IDs can live here. Existing secrets and OAuth tokens stay encrypted in the same Android Keystore vault used by earlier CASPER versions.", color = TextMuted, fontSize = 11.sp, lineHeight = 16.sp)
+        Text("CONNECTION SETUP // V0.10", color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Text("Existing secrets and OAuth tokens stay encrypted in the same Android Keystore vault used by earlier CASPER versions. v0.10 adds Cloud Brain without replacing Safe Brain.", color = TextMuted, fontSize = 11.sp, lineHeight = 16.sp)
+
+        SetupCardV09(
+            "CASPER CLOUD BRAIN // OPENAI",
+            when {
+                cloudBrain.isConfigured() -> "ONLINE · $cloudModel"
+                secrets.has(SecretStore.OPENAI_API_KEY) && !cloudEnabled -> "Configured · disabled"
+                else -> "Needs OpenAI API key for full conversational intelligence"
+            },
+        ) {
+            Text(
+                "This is the smart conversational layer. CASPER still owns the tools, permissions, memory and phone actions; the model decides what you mean and talks naturally around the results. API usage is billed separately from a ChatGPT subscription.",
+                color = TextMuted,
+                fontSize = 11.sp,
+                lineHeight = 16.sp,
+            )
+            OutlinedTextField(
+                value = openAiKey,
+                onValueChange = { openAiKey = it },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                label = { Text("OpenAI API key") },
+                supportingText = { Text("Encrypted with the existing Android Keystore. Never stored in CASPER memory or logs.") },
+                visualTransformation = PasswordVisualTransformation(),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                Button(onClick = {
+                    val clean = openAiKey.trim()
+                    if (clean.isBlank()) status = "Paste an OpenAI API key first."
+                    else {
+                        cloudBrain.saveApiKey(clean)
+                        cloudBrain.config.enabled = true
+                        cloudEnabled = true
+                        openAiKey = ""
+                        revision++
+                        runtime.memory.logActivity("cloud_brain_config", "OpenAI Cloud Brain credential saved in Android Keystore", "ok")
+                        status = "Cloud Brain enabled. Your next normal conversation will use $cloudModel."
+                    }
+                }) { Text("SAVE + ENABLE") }
+                if (secrets.has(SecretStore.OPENAI_API_KEY)) {
+                    Button(onClick = {
+                        cloudBrain.removeApiKey()
+                        revision++
+                        status = "Cloud Brain key removed. CASPER fell back to Safe Brain; other connections are untouched."
+                    }) { Text("REMOVE KEY") }
+                }
+            }
+            Text("MODEL", color = CasperPurple, fontFamily = FontFamily.Monospace, fontSize = 9.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                listOf(
+                    CloudBrainConfig.DEFAULT_MODEL to "SMART / FAST",
+                    CloudBrainConfig.BEST_MODEL to "MAX",
+                ).forEach { (model, label) ->
+                    Button(
+                        onClick = {
+                            cloudBrain.config.model = model
+                            cloudModel = model
+                            revision++
+                            status = "Cloud Brain model set to $model."
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = if (cloudModel == model) CasperPurple else Color(0xFF101A22)),
+                    ) { Text(label, fontSize = 9.sp) }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                Button(onClick = {
+                    cloudBrain.config.enabled = !cloudEnabled
+                    cloudEnabled = cloudBrain.config.enabled
+                    revision++
+                    status = if (cloudEnabled) "Cloud Brain enabled." else "Cloud Brain disabled; Safe Brain remains available."
+                }) { Text(if (cloudEnabled) "DISABLE CLOUD" else "ENABLE CLOUD") }
+            }
+        }
 
         SetupCardV09("MICROSOFT 365 / TEAMS", if (config.microsoftClientId.isBlank()) "Needs public Client ID" else "Client ID configured") {
             OutlinedTextField(
@@ -112,7 +190,7 @@ private fun ConnectionsExpansionPageV09(runtime: CasperRuntime) {
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
                 label = { Text("Spotify Client ID") },
-                supportingText = { Text("Public identifier. v0.9.1 uses Authorization Code + PKCE; no Spotify Client Secret belongs in the APK.") },
+                supportingText = { Text("Public identifier. Authorization Code + PKCE; no Spotify Client Secret belongs in the APK.") },
             )
             Button(onClick = {
                 config.spotifyClientId = spotifyId
@@ -155,7 +233,7 @@ private fun ConnectionsExpansionPageV09(runtime: CasperRuntime) {
 
         SetupCardV09("CASPER CONNECT RELAY", if (config.oauthBrokerBaseUrl.startsWith("https://")) "Relay configured" else "Still needed for Monday OAuth / Microsoft") {
             Text(
-                "Spotify no longer depends on this relay. Monday OAuth and Microsoft still use the private HTTPS relay architecture so provider secrets never ship inside the Android app.",
+                "Spotify does not depend on this relay. Monday OAuth and Microsoft still use the private HTTPS relay architecture so provider secrets never ship inside the Android app.",
                 color = TextMuted,
                 fontSize = 11.sp,
                 lineHeight = 16.sp,
