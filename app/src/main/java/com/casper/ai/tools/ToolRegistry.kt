@@ -1,8 +1,11 @@
 package com.casper.ai.tools
 
+import android.content.Context
 import com.casper.ai.permissions.ActionRisk
 
-class ToolRegistry(private val router: ToolRouter) {
+class ToolRegistry(private val router: ToolRouter, context: Context) {
+    private val clock = ClockToolExecutor(context.applicationContext)
+
     private val risks = mapOf(
         "android.open_app" to ActionRisk.LOW,
         "android.open_url" to ActionRisk.LOW,
@@ -77,7 +80,7 @@ class ToolRegistry(private val router: ToolRouter) {
         return call.copy(risk = risk)
     }
 
-    fun execute(call: ToolCall): ToolResult = router.execute(call)
+    fun execute(call: ToolCall): ToolResult = clock.execute(call) ?: router.execute(call)
 
     fun catalog(): String = """
 android.open_app(name) - Open an installed Android app.
