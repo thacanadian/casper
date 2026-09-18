@@ -14,6 +14,7 @@ import com.casper.ai.research.ResearchClient
 import com.casper.ai.security.SecretStore
 import com.casper.ai.services.ScreenContextStore
 import com.casper.ai.workgraph.WorkGraphToolExecutor
+import com.casper.ai.voicemail.VoicemailToolExecutor
 import java.util.Locale
 
 class ToolRouter(private val context: Context, private val memory: MemoryStore) {
@@ -21,6 +22,7 @@ class ToolRouter(private val context: Context, private val memory: MemoryStore) 
     private val research = ResearchClient(secrets)
     private val google = GoogleWorkspaceClient(GoogleSessionStore(context))
     private val workGraph = WorkGraphToolExecutor(secrets)
+    private val voicemail = VoicemailToolExecutor(context, memory)
 
     fun parseDirect(raw: String): ToolCall? {
         val text = raw.trim()
@@ -45,6 +47,9 @@ class ToolRouter(private val context: Context, private val memory: MemoryStore) 
             lower.startsWith("find contact ") -> ToolCall("google.contacts.search", mapOf("query" to text.substringAfter("find contact ").trim()), ActionRisk.READ_ONLY)
             lower == "show monday boards" || lower == "show my monday boards" -> ToolCall("monday.boards", mapOf("limit" to "25"), ActionRisk.READ_ONLY)
             lower == "show github repos" || lower == "show my github repos" || lower == "show github repositories" -> ToolCall("github.repos", mapOf("limit" to "30"), ActionRisk.READ_ONLY)
+            lower == "check my voicemails" || lower == "check voicemail" || lower == "review my voicemails" || lower == "review voicemail" || lower == "summarize my voicemails" -> ToolCall("voicemail.review", mapOf("limit" to "12", "transcribe_missing" to "true"), ActionRisk.READ_ONLY)
+            lower == "voicemail status" || lower == "check voicemail access" -> ToolCall("voicemail.status", risk = ActionRisk.READ_ONLY)
+            lower == "open voicemail" || lower == "open my voicemail" || lower == "open voicemails" -> ToolCall("voicemail.open_inbox", risk = ActionRisk.LOW)
             lower.startsWith("dial ") -> ToolCall("android.dial", mapOf("number" to text.substringAfter("dial ").trim()), ActionRisk.LOW)
             lower.startsWith("open ") -> ToolCall("android.open_app", mapOf("name" to text.substringAfter("open ").trim()), ActionRisk.LOW)
             lower.startsWith("navigate to ") -> ToolCall("android.navigate", mapOf("destination" to text.substringAfter("navigate to ").trim()), ActionRisk.LOW)
@@ -135,7 +140,7 @@ class ToolRouter(private val context: Context, private val memory: MemoryStore) 
         "google.contacts.search" -> fromResult(google.searchContacts(call.arguments["query"].orEmpty(), call.arguments["limit"]?.toIntOrNull() ?: 20))
         "assistant.briefing" -> ToolResult(true, buildBriefing())
         "assistant.insights" -> ToolResult(true, formatInsights(call.arguments["limit"]?.toIntOrNull() ?: 12))
-        else -> workGraph.execute(call) ?: ToolResult(false, "Unknown tool: ${call.name}")
+        else -> voicemail.execute(call) ?: workGraph.execute(call) ?: ToolResult(false, "Unknown tool: ${call.name}")
     }
 
     private fun recentNotifications(limit: Int): ToolResult {
@@ -299,7 +304,9 @@ class ToolRouter(private val context: Context, private val memory: MemoryStore) 
             "teams" to "com.microsoft.teams",
             "monday" to "com.monday.monday",
             "camera" to "com.sec.android.app.camera",
-            "messages" to "com.google.android.apps.messaging"
+            "messages" to "com.google.android.apps.messaging",
+            "phone" to "com.samsung.android.dialer",
+            "voicemail" to "com.samsung.android.dialer"
         )
         val packageName = aliases[name.lowercase(Locale.US)]
         if (packageName != null) {
