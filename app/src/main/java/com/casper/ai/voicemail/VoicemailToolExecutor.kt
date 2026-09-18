@@ -381,7 +381,7 @@ class VoicemailToolExecutor(
             appendLine("Duration: " + entry.durationSeconds + "s · read=" + entry.isRead + " · audio=" + entry.hasContent)
             appendLine("Transcript source: " + transcriptSource)
             appendLine("Transcript: " + (entry.transcript?.replace(Regex("\\s+"), " ")?.trim()?.take(3_500) ?: "[none]"))
-            append("SAFE-JUNK-CANDIDATE=" + if (decision.allowed) "YES" else "NO" + " · " + decision.reason)
+            append("SAFE-JUNK-CANDIDATE=" + (if (decision.allowed) "YES" else "NO") + " · " + decision.reason)
         }
     }
 
