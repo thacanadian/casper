@@ -40,7 +40,7 @@ class VoicemailToolExecutor(
     fun execute(call: ToolCall): ToolResult? = when (call.name) {
         "voicemail.status" -> status()
         "voicemail.review" -> review(
-            limit = call.arguments["limit"]?.toIntOrNull() ?: 12,
+            limit = call.arguments["limit"]?.toIntOrNull() ?: 8,
             transcribeMissing = call.arguments["transcribe_missing"].asBool(default = true),
         )
         "voicemail.transcribe" -> transcribeOne(call.arguments["id"]?.toLongOrNull())
@@ -380,7 +380,7 @@ class VoicemailToolExecutor(
             appendLine("Date: " + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(entry.date)))
             appendLine("Duration: " + entry.durationSeconds + "s · read=" + entry.isRead + " · audio=" + entry.hasContent)
             appendLine("Transcript source: " + transcriptSource)
-            appendLine("Transcript: " + (entry.transcript?.replace(Regex("\\s+"), " ")?.trim()?.take(3_500) ?: "[none]"))
+            appendLine("Transcript: " + (entry.transcript?.replace(Regex("\\s+"), " ")?.trim()?.take(900) ?: "[none]"))
             append("SAFE-JUNK-CANDIDATE=" + (if (decision.allowed) "YES" else "NO") + " · " + decision.reason)
         }
     }
