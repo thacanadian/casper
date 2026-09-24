@@ -51,6 +51,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.casper.ai.BuildConfig
 import com.casper.ai.assistant.AssistantScheduler
 import com.casper.ai.core.CasperRuntime
 import com.casper.ai.core.CasperStatus
@@ -113,7 +114,7 @@ private fun TopBar(runtime: CasperRuntime, page: Page) {
         }
         Column(horizontalAlignment = Alignment.End) {
             Text(model.uppercase(), color = CasperCyan, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
-            Text("V0.5 // LOCAL NODE", color = Color(0xFF9C6FFF), fontSize = 8.sp, fontFamily = FontFamily.Monospace)
+            Text("V${BuildConfig.VERSION_NAME} // PERSONAL NODE", color = Color(0xFF9C6FFF), fontSize = 8.sp, fontFamily = FontFamily.Monospace)
         }
     }
 }
@@ -150,7 +151,7 @@ private fun CorePage(runtime: CasperRuntime) {
             CasperCore(status = status, modifier = Modifier.fillMaxSize())
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(status.name, color = CasperCyan, fontFamily = FontFamily.Monospace, fontSize = 11.sp, letterSpacing = 2.sp)
-                Text("CSPR-05", color = TextMuted, fontFamily = FontFamily.Monospace, fontSize = 9.sp)
+                Text("CSPR-${BuildConfig.VERSION_CODE}", color = TextMuted, fontFamily = FontFamily.Monospace, fontSize = 9.sp)
             }
         }
         StatusStrip(runtime, status)
