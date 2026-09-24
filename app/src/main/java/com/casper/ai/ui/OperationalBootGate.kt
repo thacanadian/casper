@@ -58,6 +58,7 @@ import com.casper.ai.services.CasperAccessibilityService
 fun OperationalBootGate(
     runtime: CasperRuntime,
     onOpenConnections: () -> Unit,
+    bypass: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
@@ -74,7 +75,7 @@ fun OperationalBootGate(
     }
 
     val readiness = remember(refresh, runtime.modelLabel.value) { operationalReadiness(context, runtime) }
-    if (readiness.requiredReady || useLimitedThisSession) {
+    if (readiness.requiredReady || useLimitedThisSession || bypass) {
         content()
         return
     }
