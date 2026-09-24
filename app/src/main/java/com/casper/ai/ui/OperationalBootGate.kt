@@ -74,7 +74,8 @@ fun OperationalBootGate(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    val readiness = remember(refresh, runtime.modelLabel.value) { operationalReadiness(context, runtime) }
+    @Suppress("UNUSED_VARIABLE") val refreshTick = refresh
+    val readiness = operationalReadiness(context, runtime)
     if (readiness.requiredReady || useLimitedThisSession || bypass) {
         content()
         return
