@@ -35,6 +35,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.casper.ai.BuildConfig
 import com.casper.ai.core.CasperRuntime
 import com.casper.ai.settings.AssistantModeLevel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -73,8 +74,13 @@ fun CasperAppV09(
         }
     }
 
-    Box(Modifier.fillMaxSize()) {
-        // Preserve the entire legacy command-center shell underneath the v0.9 Hub.
+    OperationalBootGate(
+        runtime = runtime,
+        onOpenConnections = { hubMode = HubModeV09.CONNECTIONS },
+        bypass = hubMode != null,
+    ) {
+        Box(Modifier.fillMaxSize()) {
+        // Preserve the entire legacy command-center shell underneath the Hub.
         CasperApp(runtime = runtime, openBriefingRequest = openBriefingRequest)
 
         if (hubMode == null) {
@@ -85,7 +91,7 @@ fun CasperAppV09(
             ) {
                 Column(Modifier.padding(horizontal = 8.dp, vertical = 5.dp), horizontalAlignment = Alignment.End) {
                     Text(model.uppercase(), color = CasperCyan, fontSize = 8.sp, fontFamily = FontFamily.Monospace)
-                    Text("V0.9 // ${assistantMode.label.uppercase()}", color = CasperPurple, fontSize = 8.sp, fontFamily = FontFamily.Monospace)
+                    Text("V${BuildConfig.VERSION_NAME} // ${assistantMode.label.uppercase()}", color = CasperPurple, fontSize = 8.sp, fontFamily = FontFamily.Monospace)
                 }
             }
 
@@ -136,6 +142,7 @@ fun CasperAppV09(
                 }
             }
         }
+        }
     }
 }
 
@@ -160,7 +167,7 @@ private fun HubHeaderV09(
             ) { Text("← BACK") }
             Column(Modifier.weight(1f)) {
                 Text("CASPER HUB", color = TextPrimary, fontWeight = FontWeight.Bold, letterSpacing = 2.sp, fontSize = 14.sp)
-                Text("V0.9 // REAL ASSISTANT · ${assistantMode.label.uppercase()}", color = CasperPurple, fontFamily = FontFamily.Monospace, fontSize = 8.sp)
+                Text("V${BuildConfig.VERSION_NAME} // REAL ASSISTANT · ${assistantMode.label.uppercase()}", color = CasperPurple, fontFamily = FontFamily.Monospace, fontSize = 8.sp)
             }
         }
         Row(
