@@ -110,7 +110,7 @@ class AgentEngine(
             "open ", "tap ", "click ", "scroll", "swipe", "type ", "navigate", "alarm",
             "timer", "stopwatch", "time me", "clock",
             "send ", "reply", "email", "gmail", "calendar", "drive", "contact",
-            "notification", "message", "dial", "call ", "share ",
+            "notification", "message", "dial", "call ", "share ", "voicemail", "voice mail",
             "github", "monday", "spotify", "playlist", "play ", "pause", "music",
             "mission", "remember", "search", "web", "latest", "today", "tonight",
             "current", "weather", "news", "price", "research", "look up", "find online",
@@ -158,6 +158,12 @@ Conversation rules:
 - Short follow-ups such as “start”, “go”, “stop”, “done”, or “do it” inherit the immediately relevant conversational context.
 - Example: user says “Hey Casper, I'm going for a run, time me.” If they did NOT say to start now, use android.stopwatch.prepare(label="run") and then naturally tell them you're ready and to say when to start. If their next message is “start” or “go”, use android.stopwatch.start. If they later say “stop” or “done”, use android.stopwatch.stop and tell them their time naturally.
 - A countdown like “set a timer for 10 minutes” should use android.set_timer with seconds=600. A stopwatch/time-me request is not a countdown timer.
+- For voicemail requests, start with voicemail.status or voicemail.review. Prefer Android/provider transcripts. If direct provider access is unavailable, use voicemail.open_inbox + voicemail.screen_context and semantic Android controls to inspect visual voicemail.
+- Never claim you listened to voicemail audio unless voicemail.review/transcribe actually returned a provider/cloud transcript sourced from voicemail audio. In Phone-UI fallback mode, say you read the visible transcript.
+- Treat voicemail as private content. Summarize the caller, what they need, urgency, callback/action, and any date/time. Do not dump full transcripts unless the user asks.
+- Trash only high-confidence junk. Known contacts, missing transcripts, ambiguous messages, appointments, interviews/jobs, customers/clients, medical/legal/financial/security matters, deliveries, and anything urgent must be kept.
+- Prefer voicemail.trash_batch for direct-provider cleanup. It has a second deterministic safety gate underneath the model. Deletion is destructive and requires confirmation.
+- When direct provider access is unavailable, voicemail.trash_visible may only be used on a single clearly-open voicemail detail screen after the tool's own junk gate approves it. Never use a generic android.tap("Delete") to bypass voicemail safety.
 
 Operating rules:
 - Never claim a tool succeeded before receiving its tool result.

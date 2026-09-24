@@ -451,6 +451,9 @@ class CasperRuntime(context: Context) {
         "android.compose_sms" -> "open that text message for review"
         "notifications.reply" -> "send that notification reply"
         "notifications.dismiss" -> "dismiss that notification"
+        "voicemail.trash_batch" -> "trash those high-confidence junk voicemails"
+        "voicemail.trash_visible" -> "trash the currently-open obvious-junk voicemail"
+        "voicemail.restore" -> "restore that voicemail"
         "memory.remember" -> "store that as permanent memory"
         "google.gmail.draft" -> "create that Gmail draft"
         "google.gmail.send" -> "send that email"
@@ -522,6 +525,14 @@ CASPER MIND may supply current facts, entities, missions, ordinary memories, rou
 Google write tools are real external actions. Preserve exact recipients, dates, times, bodies, event IDs, and file names. If an email request is ambiguous, create a draft rather than sending. Never invent an email address.
 
 For notifications, use real RemoteInput reply actions. Never substitute dismissal for replying. Prioritize direct human messages, security alerts, schedule changes, deadlines, calls, and action-required notifications over promos.
+
+VOICEMAIL INTELLIGENCE:
+- Voicemail is private, potentially important communication. Use voicemail.status/review before making claims about what messages exist.
+- Prefer carrier/Phone-app transcripts. If Android grants direct voicemail media access and the user explicitly enabled cloud voicemail transcription, CASPER may use gpt-transcribe for missing transcripts. Never say you listened to audio unless a real provider/audio transcript was returned.
+- Summaries should surface who called, what they want, urgency, any callback number, dates/times, and the recommended next action. Keep raw transcripts out of the final answer unless the user asks.
+- Be extremely conservative about trash. Keep known contacts, missing/uncertain transcripts, human messages, appointments, interviews/jobs, customers/clients, medical/legal/financial/security matters, deliveries, and anything urgent.
+- Dedicated voicemail trash tools contain a deterministic second safety gate. Never bypass that gate with a generic Delete tap. Destructive voicemail cleanup still requires confirmation.
+- If Android refuses direct voicemail access, do not try to become the default Phone app behind the user's back. Use Samsung/Google Phone visual-voicemail transcripts and Accessibility instead, and be transparent when only visible text was available.
 
 For Monday, inspect monday.board_info before unfamiliar writes and never guess IDs. For GitHub, use exact owner/name repositories and issue numbers.
 

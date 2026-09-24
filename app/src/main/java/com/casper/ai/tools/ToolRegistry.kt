@@ -38,6 +38,14 @@ class ToolRegistry(private val router: ToolRouter, context: Context) {
         "notifications.actions" to ActionRisk.READ_ONLY,
         "notifications.reply" to ActionRisk.SENSITIVE,
         "notifications.dismiss" to ActionRisk.WRITE,
+        "voicemail.status" to ActionRisk.READ_ONLY,
+        "voicemail.review" to ActionRisk.READ_ONLY,
+        "voicemail.transcribe" to ActionRisk.READ_ONLY,
+        "voicemail.open_inbox" to ActionRisk.LOW,
+        "voicemail.screen_context" to ActionRisk.READ_ONLY,
+        "voicemail.trash_batch" to ActionRisk.DESTRUCTIVE,
+        "voicemail.trash_visible" to ActionRisk.DESTRUCTIVE,
+        "voicemail.restore" to ActionRisk.WRITE,
         "memory.search" to ActionRisk.READ_ONLY,
         "memory.remember" to ActionRisk.WRITE,
         "missions.create" to ActionRisk.WRITE,
@@ -76,7 +84,13 @@ class ToolRegistry(private val router: ToolRouter, context: Context) {
     )
 
     fun normalize(call: ToolCall): ToolCall? {
-        val risk = risks[call.name] ?: return null
+        var risk = risks[call.name] ?: return null
+        if (call.name == "android.tap") {
+            val target = call.arguments["target"].orEmpty().lowercase()
+            if (listOf("delete", "trash", "erase", "remove permanently").any(target::contains)) {
+                risk = ActionRisk.DESTRUCTIVE
+            }
+        }
         return call.copy(risk = risk)
     }
 
@@ -114,6 +128,14 @@ notifications.search(query,limit) - Search captured notifications by app/title/b
 notifications.actions(id) - Show only direct-reply actions exposed by a live notification's Android RemoteInput contract.
 notifications.reply(id,text,action) - Send text through a live notification's real direct-reply action. Never fires unrelated notification buttons. Requires explicit confirmation.
 notifications.dismiss(id) - Dismiss one live Android notification by CASPER notification ID. Requires confirmation.
+voicemail.status() - Report whether Android grants direct voicemail provider access, whether Phone-screen fallback is available, and whether cloud transcription is opted in.
+voicemail.review(limit,transcribe_missing) - Review current voicemails. Uses Android's provider when role access exists; otherwise uses voicemail notifications and visible Phone-app transcript context. Missing provider transcripts may be cloud-transcribed only when the user enabled that setting.
+voicemail.transcribe(id) - Transcribe one voicemail's audio through OpenAI gpt-transcribe only when Android exposes the audio and the user enabled cloud voicemail transcription.
+voicemail.open_inbox() - Open the installed Samsung/Google/system Phone app so CASPER can inspect visual voicemail through Accessibility.
+voicemail.screen_context() - Read the current Phone/voicemail UI plus recent voicemail notification signals.
+voicemail.trash_batch(ids) - Move only high-confidence junk voicemail IDs toward deletion in Android's voicemail provider. Known contacts, missing transcripts, and ambiguous messages are protected. Destructive; requires confirmation.
+voicemail.trash_visible() - On a single visible Phone-app voicemail detail screen, activate one unambiguous Delete/Trash control only if CASPER's hard junk gate also approves it. Destructive; requires confirmation.
+voicemail.restore(id) - Try to restore a locally marked-deleted voicemail before carrier/source sync removes it. Requires confirmation.
 memory.search(query) - Search CASPER memory text.
 memory.remember(content) - Save a permanent CASPER memory. Requires confirmation.
 missions.create(title,objective,priority) - Add a durable objective to CASPER Mission Control. Requires confirmation because it changes persistent state.

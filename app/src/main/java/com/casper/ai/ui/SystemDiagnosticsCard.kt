@@ -43,6 +43,7 @@ import com.casper.ai.research.ResearchClient
 import com.casper.ai.security.SecretStore
 import com.casper.ai.services.CasperAccessibilityService
 import com.casper.ai.settings.AccessibilityControlPreferences
+import com.casper.ai.voicemail.VoicemailToolExecutor
 
 @Composable
 fun SystemDiagnosticsCard(runtime: CasperRuntime) {
@@ -74,7 +75,7 @@ fun SystemDiagnosticsCard(runtime: CasperRuntime) {
     ) {
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("SYSTEM DIAGNOSTICS // V0.9.2", color = CasperCyan, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
+                Text("SYSTEM DIAGNOSTICS // V0.10.1", color = CasperCyan, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
                 Text("$ready/${rows.size} READY", color = if (ready == rows.size) CasperCyan else PurpleDiagnostic, fontFamily = FontFamily.Monospace, fontSize = 9.sp)
             }
             rows.forEach { row ->
@@ -159,6 +160,15 @@ private fun buildDiagnostics(
     val mind = runtime.mind.health()
     val conversation = runtime.memory.conversationHealth()
     val internet = validatedInternet(context)
+    val voicemail = VoicemailToolExecutor(context.applicationContext, runtime.memory)
+    val voicemailReady = voicemail.preferences.enabled && (voicemail.hasNativeReadAccess() || accessibility || notificationAccess)
+    val voicemailDetail = when {
+        voicemail.hasNativeReadAccess() && voicemail.hasNativeWriteAccess() -> "Direct provider read/write · safe batch trash available"
+        voicemail.hasNativeReadAccess() -> "Direct provider read-only · summaries/transcription available"
+        accessibility -> "Phone UI transcript fallback · direct voicemail provider permission not granted"
+        notificationAccess -> "Notification fallback only · enable Device Control for visual voicemail"
+        else -> "Enable Device Control or notification access"
+    }
 
     return listOf(
         DiagnosticRow("Network", internet, if (internet) "Android reports validated internet access" else "No validated internet route reported by Android"),
@@ -169,6 +179,7 @@ private fun buildDiagnostics(
         DiagnosticRow("CASPER Presence overlay", overlay, if (overlay) "Commander listening/thinking/executing HUD permitted" else "Enable Draw over other apps"),
         DiagnosticRow("Device Control", accessibility, if (accessibility) "Accessibility service connected; granular controls available below" else "Enable CASPER Accessibility Service"),
         DiagnosticRow("Notification Intelligence", notificationAccess, if (notificationAccess) "Priority triage, digest, dismissal, action hints and supported direct replies available" else "Enable notification access"),
+        DiagnosticRow("Voicemail Intelligence", voicemailReady, voicemailDetail),
         DiagnosticRow("Wake core", WakeWordModelManager(context.applicationContext).isInstalled(), "Local `Casper` keyword model"),
         DiagnosticRow("Reasoning safety", true, "$modelLabel · ${if (experimentalLocalBrain) "EXPERIMENTAL native inference enabled" else "Safe Brain default"}"),
         DiagnosticRow("Local model file", !modelPath.isNullOrBlank(), if (modelPath.isNullOrBlank()) "Optional: install Lite or Full local brain" else "${runtime.modelManager.modelSizeBytes() / (1024 * 1024)} MB preserved on disk${if (!experimentalLocalBrain) " · parked, not loaded" else " · experimental load requested"}"),

@@ -17,6 +17,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -38,6 +39,7 @@ import com.casper.ai.connections.SpotifyPkceAuthManager
 import com.casper.ai.core.CasperRuntime
 import com.casper.ai.research.ResearchClient
 import com.casper.ai.security.SecretStore
+import com.casper.ai.voicemail.VoicemailToolExecutor
 
 private enum class ConnectionsModeV09 { ACCOUNTS, SETUP }
 
@@ -77,12 +79,17 @@ private fun ConnectionsExpansionPageV09(runtime: CasperRuntime) {
     val secrets = remember { SecretStore(context) }
     val research = remember { ResearchClient(secrets) }
     val cloudBrain = remember { OpenAiCloudBrain(context) }
+    val voicemail = remember { VoicemailToolExecutor(context, runtime.memory) }
     var microsoftId by remember { mutableStateOf(config.microsoftClientId) }
     var spotifyId by remember { mutableStateOf(config.spotifyClientId) }
     var tavilyKey by remember { mutableStateOf("") }
     var openAiKey by remember { mutableStateOf("") }
     var cloudEnabled by remember { mutableStateOf(cloudBrain.config.enabled) }
     var cloudModel by remember { mutableStateOf(cloudBrain.config.model) }
+    var voicemailEnabled by remember { mutableStateOf(voicemail.preferences.enabled) }
+    var voicemailCloudTranscription by remember { mutableStateOf(voicemail.preferences.allowCloudTranscription) }
+    var voicemailProtectContacts by remember { mutableStateOf(voicemail.preferences.protectKnownContacts) }
+    var voicemailProtectMissing by remember { mutableStateOf(voicemail.preferences.protectMissingTranscript) }
     var status by remember { mutableStateOf("") }
     var revision by remember { mutableStateOf(0) }
 
@@ -90,7 +97,7 @@ private fun ConnectionsExpansionPageV09(runtime: CasperRuntime) {
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text("CONNECTION SETUP // V0.10", color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Text("CONNECTION SETUP // V0.10.1", color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
         Text("Existing secrets and OAuth tokens stay encrypted in the same Android Keystore vault used by earlier CASPER versions. v0.10 adds Cloud Brain without replacing Safe Brain.", color = TextMuted, fontSize = 11.sp, lineHeight = 16.sp)
 
         SetupCardV09(
@@ -163,6 +170,52 @@ private fun ConnectionsExpansionPageV09(runtime: CasperRuntime) {
                     status = if (cloudEnabled) "Cloud Brain enabled." else "Cloud Brain disabled; Safe Brain remains available."
                 }) { Text(if (cloudEnabled) "DISABLE CLOUD" else "ENABLE CLOUD") }
             }
+        }
+
+        SetupCardV09(
+            "VOICEMAIL INTELLIGENCE",
+            when {
+                voicemail.hasNativeReadAccess() && voicemail.hasNativeWriteAccess() -> "DIRECT PROVIDER · read/write"
+                voicemail.hasNativeReadAccess() -> "DIRECT PROVIDER · read-only"
+                else -> "PHONE UI / TRANSCRIPT FALLBACK"
+            },
+        ) {
+            Text(
+                "CASPER can review voicemail transcripts, tell you what matters, and propose obvious junk for trash. Modern Android restricts direct voicemail audio/write access to eligible role/privileged apps, so CASPER uses Samsung/Google Phone visual-voicemail transcripts and Accessibility when direct provider access is unavailable.",
+                color = TextMuted,
+                fontSize = 11.sp,
+                lineHeight = 16.sp,
+            )
+            VoicemailSettingToggleV0101("ENABLE", "Let CASPER review voicemail signals and transcripts.", voicemailEnabled) {
+                voicemailEnabled = it
+                voicemail.preferences.enabled = it
+                revision++
+            }
+            VoicemailSettingToggleV0101(
+                "CLOUD AUDIO TRANSCRIPTION",
+                "If Android exposes voicemail audio, allow CASPER to stream missing audio to OpenAI gpt-transcribe. CASPER does not save an audio copy.",
+                voicemailCloudTranscription,
+            ) {
+                voicemailCloudTranscription = it
+                voicemail.preferences.allowCloudTranscription = it
+                revision++
+            }
+            VoicemailSettingToggleV0101("PROTECT KNOWN CONTACTS", "Never auto-trash a voicemail whose number resolves to a saved contact.", voicemailProtectContacts) {
+                voicemailProtectContacts = it
+                voicemail.preferences.protectKnownContacts = it
+                revision++
+            }
+            VoicemailSettingToggleV0101("PROTECT NO-TRANSCRIPT MESSAGES", "Never auto-trash when CASPER cannot reliably read/transcribe the message.", voicemailProtectMissing) {
+                voicemailProtectMissing = it
+                voicemail.preferences.protectMissingTranscript = it
+                revision++
+            }
+            Text(
+                "Junk cleanup is confirmation-gated. Even after approval, a separate hard safety gate refuses known contacts, missing/ambiguous transcripts, and messages with appointment/job/client/medical/legal/financial/security signals.",
+                color = CasperCyan,
+                fontSize = 10.sp,
+                lineHeight = 15.sp,
+            )
         }
 
         SetupCardV09("MICROSOFT 365 / TEAMS", if (config.microsoftClientId.isBlank()) "Needs public Client ID" else "Client ID configured") {
@@ -252,6 +305,17 @@ private fun ConnectionsExpansionPageV09(runtime: CasperRuntime) {
         if (status.isNotBlank()) Text(status, color = CasperCyan, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
         Text("CONFIG REV // $revision", color = TextMuted, fontFamily = FontFamily.Monospace, fontSize = 8.sp)
         Spacer(Modifier.height(18.dp))
+    }
+}
+
+@Composable
+private fun VoicemailSettingToggleV0101(title: String, detail: String, checked: Boolean, onChecked: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Column(Modifier.weight(1f).padding(end = 10.dp)) {
+            Text(title, color = TextPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+            Text(detail, color = TextMuted, fontSize = 9.sp, lineHeight = 13.sp)
+        }
+        Switch(checked = checked, onCheckedChange = onChecked)
     }
 }
 
