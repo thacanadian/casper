@@ -157,8 +157,11 @@ class VoiceManager(private val context: Context) : TextToSpeech.OnInitListener {
         onError: (String) -> Unit,
     ) {
         cancelListening()
-        val canUseOnDevice = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
-        if (!canUseOnDevice) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            onError("On-device speech requires Android 12 or newer. Audio was not sent online.")
+            return
+        }
+        if (!SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) {
             onError("On-device speech is unavailable. Install offline English speech recognition in Android settings, or type your message. Audio was not sent online.")
             return
         }
