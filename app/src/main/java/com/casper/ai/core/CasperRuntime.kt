@@ -7,7 +7,9 @@ import com.casper.ai.agent.ConfirmationRequiredException
 import com.casper.ai.ai.CasperBrain
 import com.casper.ai.ai.FallbackBrain
 import com.casper.ai.ai.LiteRtBrain
-import com.casper.ai.ai.OpenAiCloudBrain
+import com.casper.ai.providers.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import com.casper.ai.ai.SafeAnswerEngine
 import com.casper.ai.assistant.AssistantPulseEngine
 import com.casper.ai.assistant.AssistantPulseResult
@@ -65,7 +67,10 @@ class CasperRuntime(context: Context) {
 
     private val fallbackBrain = FallbackBrain()
     private val safeAnswer = SafeAnswerEngine(appContext)
-    private val cloudBrain = OpenAiCloudBrain(appContext)
+    val providerConfig = ProviderConfig(appContext)
+    val chatGptAuth = ChatGptAuth(appContext)
+    val networkBrain = NetworkBrain(appContext, chatGptAuth)
+    private val turnMutex = Mutex()
     private val liteRtBrain = LiteRtBrain(appContext)
     private val stopwatch = StopwatchStore(appContext)
     private var activeBrain: CasperBrain = fallbackBrain
@@ -99,7 +104,7 @@ class CasperRuntime(context: Context) {
                     if (forceSafeForThisBoot || !experimental || path.isNullOrBlank()) {
                         activeBrain = fallbackBrain
                         _modelLabel.value = when {
-                            cloudBrain.isConfigured() -> "Cloud Brain · ${cloudBrain.config.model}"
+                            !providerConfig.localOnly && providerConfig.selected != "local" -> "${providerConfig.selected} · configured"
                             path.isNullOrBlank() -> "Safe Brain · no local model"
                             else -> "Safe Brain · local core parked"
                         }
@@ -117,7 +122,7 @@ class CasperRuntime(context: Context) {
                             _modelLabel.value = "Experimental LiteRT Core"
                         } else {
                             activeBrain = fallbackBrain
-                            _modelLabel.value = if (cloudBrain.isConfigured()) "Cloud Brain · ${cloudBrain.config.model}" else "Safe Brain · local load failed"
+                            _modelLabel.value = "Safe Brain · local load failed"
                             preferences.setExperimentalLocalBrain(false)
                         }
                         _status.value = CasperStatus.IDLE
@@ -133,10 +138,12 @@ class CasperRuntime(context: Context) {
         }
     }
 
-    fun cloudBrainConfigured(): Boolean = cloudBrain.isConfigured()
-    fun cloudBrainModel(): String = cloudBrain.config.model
+    fun cloudBrainConfigured(): Boolean = !providerConfig.localOnly && providerConfig.selected != "local"
+    fun cloudBrainModel(): String = providerConfig.selected
 
-    suspend fun ask(userText: String): String {
+    suspend fun ask(userText: String): String = turnMutex.withLock { askTurn(userText) }
+
+    private suspend fun askTurn(userText: String): String {
         val text = userText.trim()
         if (text.isEmpty()) return ""
 
@@ -158,7 +165,12 @@ class CasperRuntime(context: Context) {
         memory.logActivity("input", if (sensitiveInput) REDACTED_ACTIVITY_RECORD else text, if (sensitiveInput) "protected" else "ok")
         clearExpiredPending()
 
-        val brain = selectBrain()
+        val brain = if (sensitiveInput) activeBrain else selectBrain()
+
+        if (sensitiveInput) {
+            cancelPendingAction()
+            return recordAssistant("I kept that private and did not send it to a network provider. Use CASPER Mind for encrypted private facts; avoid putting credentials in chat.")
+        }
 
         if (pendingAction != null && permissionEngine.userExplicitlyDenied(text)) {
             val cancelled = pendingAction
@@ -177,7 +189,7 @@ class CasperRuntime(context: Context) {
                 memory.logActivity("tool_confirmed", "${call.name}: ${result.output}", if (result.ok) "ok" else "error")
 
                 if (checkpoint == null) return recordAssistant(result.output)
-                if (brain === fallbackBrain) {
+                if (brain === fallbackBrain || brain === networkBrain) {
                     return recordAssistant("${result.output}\n\nThat approved step completed. Safe Brain is active, so I stopped before resuming the model-driven part of the old action chain.")
                 }
 
@@ -210,7 +222,7 @@ class CasperRuntime(context: Context) {
 
         // Cloud/experimental brains see the request first so actions can be wrapped in natural
         // conversation. Safe Brain retains the deterministic direct-command path as a fallback.
-        if (brain === fallbackBrain) {
+        if (brain === fallbackBrain || brain === networkBrain) {
             parseClockDirect(text)?.let { rawCall ->
                 val call = toolRegistry.normalize(rawCall) ?: rawCall
                 val result = toolRegistry.execute(call)
@@ -237,6 +249,9 @@ class CasperRuntime(context: Context) {
 
         return try {
             _status.value = CasperStatus.THINKING
+            if ((brain === networkBrain || brain === fallbackBrain) && (text.contains("remember", true) || text.contains("about me", true))) {
+                return recordAssistant("Your memory stays on this phone.\n" + (mind.buildMindContext(text, 8) + "\n" + memory.buildRelevantContext(text, 8)).trim().ifBlank { "I have saved this conversation locally. Open Mind to review your facts." })
+            }
             val context = buildRuntimeContext(text, memoryLimit = if (brain === fallbackBrain) 8 else 16)
             if (brain === fallbackBrain) {
                 if (needsLiveScreenContext(text)) return recordAssistant(fallbackScreenAnswer(context))
@@ -244,7 +259,7 @@ class CasperRuntime(context: Context) {
             }
 
             if (brain === liteRtBrain) beginNativeAttempt("ask")
-            val response = agentEngine.run(brain, text, context, systemPrompt(mode))
+            val response = if (brain === networkBrain) brain.respond("", text, "") else agentEngine.run(brain, text, context, systemPrompt(mode))
             if (brain === liteRtBrain) endNativeAttempt()
             recordAssistant(response)
         } catch (confirmation: ConfirmationRequiredException) {
@@ -253,11 +268,10 @@ class CasperRuntime(context: Context) {
             recordAssistant("I’m ready to ${friendlyAction(confirmation.call)}. ${confirmation.explanation} Say ‘confirm’ to proceed. Approval expires in 5 minutes, and it covers only this action.")
         } catch (t: Throwable) {
             if (brain === liteRtBrain) endNativeAttempt()
-            val source = if (brain === cloudBrain) "cloud_brain_error" else "brain_error"
+            val source = if (brain === networkBrain) "cloud_brain_error" else "brain_error"
             memory.logActivity(source, t.message ?: "Unknown model error", "error")
-            if (brain === cloudBrain) {
-                val context = buildRuntimeContext(text, memoryLimit = 8)
-                recordAssistant(safeAnswer.answer(text, context))
+            if (brain === networkBrain) {
+                recordAssistant("Provider unavailable: ${t.message ?: "connection failed"}. No other provider was called.")
             } else {
                 recordAssistant("The experimental local core hit an error, so I stayed alive and returned to Safe Brain: ${t.message ?: "unknown error"}.")
             }
@@ -280,7 +294,7 @@ class CasperRuntime(context: Context) {
         val dailyBrief = forceDailyBrief || shouldRunDailyBrief(background)
         val signal = assistantPulse.collect(dailyBrief = dailyBrief)
             ?: return@withContext AssistantPulseResult(created = false, reason = "No new actionable assistant signals.")
-        val brain = selectBrain()
+        val brain = activeBrain // Background personal data never goes to network inference.
         val summary = if (brain === fallbackBrain) {
             signal.deterministicSummary()
         } else {
@@ -331,13 +345,13 @@ class CasperRuntime(context: Context) {
     }
 
     private fun selectBrain(): CasperBrain {
+        if (!providerConfig.localOnly && providerConfig.selected in setOf("chatgpt", "ollama", "openclaw")) {
+            _modelLabel.value = providerConfig.selected
+            return networkBrain
+        }
         if (activeBrain === liteRtBrain) {
             _modelLabel.value = "Experimental LiteRT Core"
             return liteRtBrain
-        }
-        if (cloudBrain.isConfigured()) {
-            _modelLabel.value = "Cloud Brain · ${cloudBrain.config.model}"
-            return cloudBrain
         }
         _modelLabel.value = if (modelManager.modelPath.value.isNullOrBlank()) "Safe Brain · no local model" else "Safe Brain · local core parked"
         return fallbackBrain
@@ -533,3 +547,4 @@ You are CASPER running one proactive assistant pulse or daily brief. Turn the su
 """
     }
 }
+

@@ -3,6 +3,8 @@ package com.casper.ai.voice
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.Bundle
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
@@ -45,6 +47,7 @@ class VoiceManager(private val context: Context) : TextToSpeech.OnInitListener {
         val networkRequired: Boolean,
     )
 
+    private val mainHandler = Handler(Looper.getMainLooper())
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private val tts = TextToSpeech(context, this)
     private var recognizer: SpeechRecognizer? = null
@@ -55,10 +58,10 @@ class VoiceManager(private val context: Context) : TextToSpeech.OnInitListener {
     init {
         tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) = Unit
-            override fun onDone(utteranceId: String?) { utteranceId?.let { completionCallbacks.remove(it)?.invoke() } }
+            override fun onDone(utteranceId: String?) { utteranceId?.let { completionCallbacks.remove(it)?.let { callback -> mainHandler.post { callback() } } } }
             @Deprecated("Deprecated in Java")
-            override fun onError(utteranceId: String?) { utteranceId?.let { completionCallbacks.remove(it)?.invoke() } }
-            override fun onError(utteranceId: String?, errorCode: Int) { utteranceId?.let { completionCallbacks.remove(it)?.invoke() } }
+            override fun onError(utteranceId: String?) { utteranceId?.let { completionCallbacks.remove(it)?.let { callback -> mainHandler.post { callback() } } } }
+            override fun onError(utteranceId: String?, errorCode: Int) { utteranceId?.let { completionCallbacks.remove(it)?.let { callback -> mainHandler.post { callback() } } } }
         })
     }
 
@@ -75,7 +78,7 @@ class VoiceManager(private val context: Context) : TextToSpeech.OnInitListener {
             voice.locale.language.equals("en", ignoreCase = true) &&
                 (voice.locale.country.equals("US", ignoreCase = true) || voice.locale.country.isBlank())
         }
-        .filterNot { it.features.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) }
+        .filterNot { it.isNetworkConnectionRequired || it.features.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) }
         .sortedWith(
             compareBy<Voice> { it.isNetworkConnectionRequired }
                 .thenByDescending { it.quality }
@@ -155,7 +158,11 @@ class VoiceManager(private val context: Context) : TextToSpeech.OnInitListener {
     ) {
         cancelListening()
         val canUseOnDevice = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
-        recognizer = if (canUseOnDevice) SpeechRecognizer.createOnDeviceSpeechRecognizer(context) else SpeechRecognizer.createSpeechRecognizer(context)
+        if (!canUseOnDevice) {
+            onError("On-device speech is unavailable. Install offline English speech recognition in Android settings, or type your message. Audio was not sent online.")
+            return
+        }
+        recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
         recognizer?.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) = Unit
             override fun onBeginningOfSpeech() = Unit
@@ -192,7 +199,7 @@ class VoiceManager(private val context: Context) : TextToSpeech.OnInitListener {
 
     fun speak(text: String, style: DeliveryStyle = DeliveryStyle.AUTO, onDone: (() -> Unit)? = null) {
         val spoken = prepareForSpeech(text)
-        if (!ttsReady || spoken.isBlank()) { onDone?.invoke(); return }
+        if (!ttsReady || runCatching { tts.voice == null || tts.voice.isNetworkConnectionRequired }.getOrDefault(true) || spoken.isBlank()) { onDone?.invoke(); return }
         val resolvedStyle = if (style == DeliveryStyle.AUTO) inferStyle(text) else style
         applyPreset(currentPreset(), resolvedStyle)
         val id = "casper-${utteranceCounter.incrementAndGet()}"
@@ -258,3 +265,4 @@ class VoiceManager(private val context: Context) : TextToSpeech.OnInitListener {
         private const val MAX_SPOKEN_CHARS = 1_800
     }
 }
+
