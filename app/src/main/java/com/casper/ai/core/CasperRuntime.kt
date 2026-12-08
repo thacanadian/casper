@@ -178,6 +178,19 @@ class CasperRuntime(context: Context) {
             return recordAssistant("Cancelled${cancelled?.let { ": ${friendlyAction(it)}" }.orEmpty()}.")
         }
 
+        // An approval binds to the action and provider active when it was requested. Provider
+        // switches, ambiguous follow-ups and expired approvals must never authorize a new request.
+        val confirmationText = text.lowercase(Locale.US).trim().trimEnd('.', '!', '?')
+        val isExactConfirmation = confirmationText in setOf("confirm", "yes confirm", "yes, confirm", "do it", "go ahead", "proceed", "send it", "yes do it", "yes, do it", "approved", "approve")
+        if (pendingAction != null && confirmationText.startsWith("confirm ")) {
+            return recordAssistant("Please say only ‘confirm’ to approve the pending action, or ‘cancel’ to stop it.")
+        }
+        if (pendingAction != null && isExactConfirmation) {
+            if (brain !== activeBrain && brain !== fallbackBrain) {
+                cancelPendingAction()
+                return recordAssistant("I cancelled that approval because the selected provider changed. Ask again if you still want the action.")
+            }
+        }
         if (permissionEngine.userExplicitlyConfirmed(text)) {
             pendingAction?.let { call ->
                 val checkpoint = pendingCheckpoint
