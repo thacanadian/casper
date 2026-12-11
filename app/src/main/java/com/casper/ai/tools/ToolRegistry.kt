@@ -14,8 +14,8 @@ class ToolRegistry(private val router: ToolRouter, context: Context) {
         "android.recents" to ActionRisk.LOW,
         "android.read_screen" to ActionRisk.READ_ONLY,
         "android.screen_map" to ActionRisk.READ_ONLY,
-        "android.tap" to ActionRisk.WRITE,
-        "android.tap_coordinates" to ActionRisk.WRITE,
+        "android.tap" to ActionRisk.SENSITIVE,
+        "android.tap_coordinates" to ActionRisk.SENSITIVE,
         "android.swipe" to ActionRisk.WRITE,
         "android.scroll" to ActionRisk.LOW,
         "android.type_text" to ActionRisk.SENSITIVE,
@@ -151,3 +151,4 @@ assistant.briefing() - Build an on-demand CASPER briefing from upcoming calendar
 assistant.insights(limit) - Read CASPER's latest proactive assistant insights.
 """.trim()
 }
+

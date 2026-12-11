@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.verticalScroll
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -39,7 +41,7 @@ import com.casper.ai.core.CasperRuntime
 import com.casper.ai.settings.AssistantModeLevel
 import kotlinx.coroutines.flow.MutableStateFlow
 
-private enum class HubModeV09 { ASSISTANT, MIND, CONNECTIONS, SETTINGS }
+private enum class HubModeV09 { CHATGPT, ASSISTANT, MIND, CONNECTIONS, SETTINGS }
 
 /**
  * v0.9 remains additive: original Command Center + v0.8 Mind + v0.7 Connections/Settings all stay
@@ -53,7 +55,6 @@ fun CasperAppV09(
     openMindRequest: MutableStateFlow<Boolean>,
 ) {
     var hubMode by remember { mutableStateOf<HubModeV09?>(null) }
-    val model by runtime.modelLabel.collectAsState()
     val assistantMode by runtime.preferences.assistantModeLevel.collectAsState(initial = AssistantModeLevel.ASK_ONLY)
 
     LaunchedEffect(Unit) {
@@ -73,22 +74,13 @@ fun CasperAppV09(
         }
     }
 
+    BackHandler(enabled = hubMode != null) { hubMode = null }
+
     Box(Modifier.fillMaxSize()) {
         // Preserve the entire legacy command-center shell underneath the v0.9 Hub.
-        CasperApp(runtime = runtime, openBriefingRequest = openBriefingRequest)
+        CasperApp(runtime = runtime, openBriefingRequest = openBriefingRequest, onChatGpt = { hubMode = HubModeV09.CHATGPT })
 
         if (hubMode == null) {
-            Card(
-                modifier = Modifier.align(Alignment.TopEnd).padding(top = 7.dp, end = 10.dp),
-                colors = CardDefaults.cardColors(containerColor = SpaceBlack),
-                shape = RoundedCornerShape(5.dp),
-            ) {
-                Column(Modifier.padding(horizontal = 8.dp, vertical = 5.dp), horizontalAlignment = Alignment.End) {
-                    Text(model.uppercase(), color = CasperCyan, fontSize = 8.sp, fontFamily = FontFamily.Monospace)
-                    Text("V0.9 // ${assistantMode.label.uppercase()}", color = CasperPurple, fontSize = 8.sp, fontFamily = FontFamily.Monospace)
-                }
-            }
-
             Card(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
@@ -119,6 +111,7 @@ fun CasperAppV09(
                         mode = hubMode!!,
                         assistantMode = assistantMode,
                         onClose = { hubMode = null },
+                        onChatGpt = { hubMode = HubModeV09.CHATGPT },
                         onAssistant = { hubMode = HubModeV09.ASSISTANT },
                         onMind = { hubMode = HubModeV09.MIND },
                         onConnections = { hubMode = HubModeV09.CONNECTIONS },
@@ -126,6 +119,7 @@ fun CasperAppV09(
                     )
                     Box(Modifier.weight(1f)) {
                         when (hubMode) {
+                            HubModeV09.CHATGPT -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) { ChatGptConnectionCard(runtime) }
                             HubModeV09.ASSISTANT -> AssistantCenterPageV09(runtime)
                             HubModeV09.MIND -> MindCenterPage(runtime)
                             HubModeV09.CONNECTIONS -> ConnectionsPageV09(runtime)
@@ -144,6 +138,7 @@ private fun HubHeaderV09(
     mode: HubModeV09,
     assistantMode: AssistantModeLevel,
     onClose: () -> Unit,
+    onChatGpt: () -> Unit,
     onAssistant: () -> Unit,
     onMind: () -> Unit,
     onConnections: () -> Unit,
@@ -160,13 +155,14 @@ private fun HubHeaderV09(
             ) { Text("← BACK") }
             Column(Modifier.weight(1f)) {
                 Text("CASPER HUB", color = TextPrimary, fontWeight = FontWeight.Bold, letterSpacing = 2.sp, fontSize = 14.sp)
-                Text("V0.9 // REAL ASSISTANT · ${assistantMode.label.uppercase()}", color = CasperPurple, fontFamily = FontFamily.Monospace, fontSize = 8.sp)
+                Text("V${com.casper.ai.BuildConfig.VERSION_NAME} // REAL ASSISTANT · ${assistantMode.label.uppercase()}", color = CasperPurple, fontFamily = FontFamily.Monospace, fontSize = 8.sp)
             }
         }
         Row(
             Modifier.fillMaxWidth().padding(top = 8.dp).horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
+            HubTabV09("CHATGPT", mode == HubModeV09.CHATGPT, onChatGpt)
             HubTabV09("ASSISTANT", mode == HubModeV09.ASSISTANT, onAssistant)
             HubTabV09("MIND", mode == HubModeV09.MIND, onMind)
             HubTabV09("CONNECTIONS", mode == HubModeV09.CONNECTIONS, onConnections)

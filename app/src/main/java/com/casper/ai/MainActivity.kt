@@ -53,12 +53,14 @@ class MainActivity : ComponentActivity() {
         } else permissionLauncher.launch(permissions.toTypedArray())
 
         setContent {
+            com.casper.ai.ui.CasperTheme {
             CasperAppV09(
                 runtime = runtime,
                 openBriefingRequest = openBriefingRequest,
                 openConnectionsRequest = openConnectionsRequest,
                 openMindRequest = openMindRequest,
             )
+            }
         }
     }
 

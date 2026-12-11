@@ -73,7 +73,7 @@ private enum class Page(val label: String) {
 }
 
 @Composable
-fun CasperApp(runtime: CasperRuntime, openBriefingRequest: MutableStateFlow<Boolean>) {
+fun CasperApp(runtime: CasperRuntime, openBriefingRequest: MutableStateFlow<Boolean>, onChatGpt: () -> Unit = {}) {
     CasperTheme {
         var page by remember { mutableStateOf(Page.CORE) }
         val openBriefing by openBriefingRequest.collectAsState()
@@ -89,7 +89,7 @@ fun CasperApp(runtime: CasperRuntime, openBriefingRequest: MutableStateFlow<Bool
                 TopBar(runtime, page)
                 Box(Modifier.weight(1f)) {
                     when (page) {
-                        Page.CORE -> CorePage(runtime)
+                        Page.CORE -> CorePage(runtime, onChatGpt)
                         Page.BRIEFING -> BriefingPage(runtime)
                         Page.MISSIONS -> MissionsPage(runtime)
                         Page.MEMORY -> MemoryPage(runtime)
@@ -113,13 +113,13 @@ private fun TopBar(runtime: CasperRuntime, page: Page) {
         }
         Column(horizontalAlignment = Alignment.End) {
             Text(model.uppercase(), color = CasperCyan, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
-            Text("V0.5 // LOCAL NODE", color = Color(0xFF9C6FFF), fontSize = 8.sp, fontFamily = FontFamily.Monospace)
+            Text("V${com.casper.ai.BuildConfig.VERSION_NAME}", color = Color(0xFF9C6FFF), fontSize = 8.sp, fontFamily = FontFamily.Monospace)
         }
     }
 }
 
 @Composable
-private fun CorePage(runtime: CasperRuntime) {
+private fun CorePage(runtime: CasperRuntime, onChatGpt: () -> Unit) {
     val scope = rememberCoroutineScope()
     val status by runtime.status.collectAsState()
     val speakReplies by runtime.preferences.speakReplies.collectAsState(initial = true)
@@ -145,6 +145,7 @@ private fun CorePage(runtime: CasperRuntime) {
     }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Button(onClick = onChatGpt, modifier = Modifier.fillMaxWidth()) { Text("ChatGPT · connect / manage") }
         Spacer(Modifier.height(8.dp))
         Box(Modifier.size(300.dp), contentAlignment = Alignment.Center) {
             CasperCore(status = status, modifier = Modifier.fillMaxSize())
