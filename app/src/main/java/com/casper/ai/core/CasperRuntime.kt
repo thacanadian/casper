@@ -127,6 +127,7 @@ class CasperRuntime(context: Context) {
                         }
                         _status.value = CasperStatus.IDLE
                     }
+                    refreshProviderStatus()
                 }
         }
         scope.launch {
@@ -135,6 +136,18 @@ class CasperRuntime(context: Context) {
                 .collect { (enabled, interval) ->
                     AssistantScheduler.sync(appContext, enabled, interval, runImmediately = false)
                 }
+        }
+    }
+
+    fun refreshProviderStatus() {
+        _modelLabel.value = when {
+            providerConfig.selected == "chatgpt" && providerConfig.localOnly -> "ChatGPT paused · local-only"
+            providerConfig.selected == "chatgpt" && !chatGptAuth.connected() -> "ChatGPT · sign in needed"
+            providerConfig.selected == "chatgpt" -> "ChatGPT · direct"
+            !providerConfig.localOnly && providerConfig.selected == "ollama" -> "Ollama · private server"
+            !providerConfig.localOnly && providerConfig.selected == "openclaw" -> "OpenClaw · blocked"
+            activeBrain === liteRtBrain -> "Experimental LiteRT Core"
+            else -> "Safe Brain · local-only"
         }
     }
 
@@ -359,7 +372,7 @@ class CasperRuntime(context: Context) {
 
     private fun selectBrain(): CasperBrain {
         if (!providerConfig.localOnly && providerConfig.selected in setOf("chatgpt", "ollama", "openclaw")) {
-            _modelLabel.value = providerConfig.selected
+            refreshProviderStatus()
             return networkBrain
         }
         if (activeBrain === liteRtBrain) {

@@ -28,10 +28,7 @@ class NetworkBrain(context: Context, private val auth: ChatGptAuth) : CasperBrai
             val token = auth.accessToken()
             val models = auth.models(token)
             val model = config.model.takeIf { it in models } ?: models.firstOrNull() ?: error("No ChatGPT models available for this account.")
-            val body = JSONObject().put("model", model).put("store", false).put("stream", true)
-                .put("instructions", PERSONALITY).put("input", turns)
-            val c = ProviderHttp.request("https://api.openai.com/v1/responses", token, body.toString())
-            try { ProviderHttp.checkStatus(c); c.inputStream.bufferedReader().use(ResponseStream::read) } finally { c.disconnect() }
+            DirectChatGptClient().respond(token, model, turns)
         } else {
             check(config.selected == "ollama") { "OpenClaw is not enabled until its server-side tools and model billing are verified. Use Ollama directly for now." }
             EndpointPolicy.validate(config.endpoint)

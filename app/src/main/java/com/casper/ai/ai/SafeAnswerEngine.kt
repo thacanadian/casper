@@ -48,7 +48,7 @@ class SafeAnswerEngine(context: Context) {
         buildString {
             append("Safe Brain is active, so I kept the app alive instead of invoking the local model that was crashing this device. ")
             if (memoryHint != null) append("I still have your local context. ")
-            append("I can handle direct phone, notification, Google, Monday, GitHub and web commands normally. For open-ended reasoning, connect ChatGPT or Ollama in Connections → More Setup, or enable an installed on-device model in Assistant settings.")
+            append("I can handle direct phone, notification, Google, Monday, GitHub and web commands normally. For open-ended reasoning, tap ChatGPT · connect / manage on the CORE page to sign in directly to ChatGPT, or enable an installed on-device model in Assistant settings.")
         }
     }
 

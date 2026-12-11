@@ -10,15 +10,27 @@ android {
     defaultConfig {
         applicationId = "com.casper.ai"
         minSdk = 29
+        manifestPlaceholders["appLabel"] = if (providers.gradleProperty("previewBuild").isPresent) "CASPER Preview" else "CASPER"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         targetSdk = 37
-        versionCode = 13
-        versionName = "0.11.0"
+        versionCode = 14
+        versionName = "0.11.1"
 
         // CASPER is currently a private build for the user's modern Samsung device.
         // Restricting to arm64 keeps sherpa-onnx's native payload from multiplying across emulator ABIs.
         ndk {
             abiFilters += if (providers.gradleProperty("emulatorBuild").isPresent) "x86_64" else "arm64-v8a"
+        }
+    }
+
+    buildTypes {
+        getByName("debug") {
+            if (providers.gradleProperty("previewBuild").isPresent) {
+                applicationIdSuffix = ".preview"
+                signingConfig = signingConfigs.getByName("debug").apply {
+                    storeFile = rootProject.file(".signing/preview.keystore")
+                }
+            }
         }
     }
 
