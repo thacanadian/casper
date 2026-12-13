@@ -487,6 +487,16 @@ class CasperRuntime(context: Context) {
             return "Updated ${percent.groupValues[1]} to $value%."
         }
         when {
+            lower.contains("switch to the blue theme") || lower.contains("use the blue theme") -> { preferences.setAppearanceTheme("blue"); return "Switched to the blue theme." }
+            lower.contains("switch to the green theme") || lower.contains("use the green theme") -> { preferences.setAppearanceTheme("green"); return "Switched to the green theme." }
+            lower.contains("switch to the amber theme") || lower.contains("use the amber theme") -> { preferences.setAppearanceTheme("amber"); return "Switched to the amber theme." }
+            lower.contains("switch to the monochrome theme") || lower.contains("use the monochrome theme") -> { preferences.setAppearanceTheme("mono"); return "Switched to the monochrome theme." }
+            lower.contains("restore the neon theme") || lower.contains("use the neon theme") -> { preferences.setAppearanceTheme("neon"); return "Restored the neon theme." }
+            lower.contains("make the interface compact") || lower.contains("make the app compact") -> { preferences.setAppearanceDensity("compact"); return "Made the interface more compact." }
+            lower.contains("make the interface spacious") || lower.contains("make the app spacious") -> { preferences.setAppearanceDensity("spacious"); return "Made the interface more spacious." }
+            lower.contains("make the interface balanced") || lower.contains("make the app balanced") -> { preferences.setAppearanceDensity("balanced"); return "Restored the balanced interface density." }
+            lower.contains("turn off animations") || lower.contains("disable animations") -> { preferences.setAppearanceAnimations(false); return "Turned off interface animations." }
+            lower.contains("turn on animations") || lower.contains("enable animations") -> { preferences.setAppearanceAnimations(true); return "Turned on interface animations." }
             lower.matches(Regex("(use|switch to|set) (the )?(chill|commander|executive|deep|crisp|fast) voice")) -> {
                 val presetName = Regex("(chill|commander|executive|deep|crisp|fast)").find(lower)?.value ?: return null
                 val preset = VoiceManager.VoicePreset.entries.first { it.name.equals(presetName, ignoreCase = true) }

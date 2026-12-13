@@ -35,6 +35,9 @@ class CasperPreferences(private val context: Context) {
     private val verbosityKey = intPreferencesKey("personality_verbosity_v10")
     private val challengeKey = intPreferencesKey("personality_challenge_v10")
     private val slangKey = intPreferencesKey("personality_slang_v10")
+    private val appearanceThemeKey = stringPreferencesKey("appearance_theme_v10")
+    private val appearanceDensityKey = stringPreferencesKey("appearance_density_v10")
+    private val appearanceAnimationsKey = booleanPreferencesKey("appearance_animations_v10")
 
     /**
      * Migration is intentionally read-through rather than destructive: existing v0.5-v0.8 users
@@ -63,6 +66,9 @@ class CasperPreferences(private val context: Context) {
     val verbosity: Flow<Int> = context.casperDataStore.data.map { (it[verbosityKey] ?: 40).coerceIn(0, 100) }
     val challenge: Flow<Int> = context.casperDataStore.data.map { (it[challengeKey] ?: 55).coerceIn(0, 100) }
     val slang: Flow<Int> = context.casperDataStore.data.map { (it[slangKey] ?: 20).coerceIn(0, 100) }
+    val appearanceTheme: Flow<String> = context.casperDataStore.data.map { it[appearanceThemeKey] ?: "neon" }
+    val appearanceDensity: Flow<String> = context.casperDataStore.data.map { it[appearanceDensityKey] ?: "balanced" }
+    val appearanceAnimations: Flow<Boolean> = context.casperDataStore.data.map { it[appearanceAnimationsKey] ?: true }
 
     suspend fun isWakeWordEnabled(): Boolean = wakeWordEnabled.first()
     suspend fun isAssistantModeEnabled(): Boolean = assistantMode.first()
@@ -126,4 +132,7 @@ class CasperPreferences(private val context: Context) {
     suspend fun setVerbosity(value: Int) { context.casperDataStore.edit { it[verbosityKey] = value.coerceIn(0, 100) } }
     suspend fun setChallenge(value: Int) { context.casperDataStore.edit { it[challengeKey] = value.coerceIn(0, 100) } }
     suspend fun setSlang(value: Int) { context.casperDataStore.edit { it[slangKey] = value.coerceIn(0, 100) } }
+    suspend fun setAppearanceTheme(value: String) { context.casperDataStore.edit { it[appearanceThemeKey] = value } }
+    suspend fun setAppearanceDensity(value: String) { context.casperDataStore.edit { it[appearanceDensityKey] = value } }
+    suspend fun setAppearanceAnimations(value: Boolean) { context.casperDataStore.edit { it[appearanceAnimationsKey] = value } }
 }

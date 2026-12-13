@@ -74,7 +74,7 @@ private enum class Page(val label: String) {
 
 @Composable
 fun CasperApp(runtime: CasperRuntime, openBriefingRequest: MutableStateFlow<Boolean>) {
-    CasperTheme {
+    CasperTheme(runtime.preferences) {
         var page by remember { mutableStateOf(Page.CORE) }
         val openBriefing by openBriefingRequest.collectAsState()
         LaunchedEffect(openBriefing) {

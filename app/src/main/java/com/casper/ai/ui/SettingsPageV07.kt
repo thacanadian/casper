@@ -59,6 +59,7 @@ private enum class SettingsSectionV07(val label: String) {
     OVERVIEW("OVERVIEW"),
     ASSISTANT("ASSISTANT"),
     VOICE("VOICE"),
+    APPEARANCE("LOOK & FEEL"),
     DEVICE("DEVICE"),
     INTELLIGENCE("AI + WEB"),
     ADVANCED("ADVANCED"),
@@ -110,6 +111,7 @@ fun SettingsPageV07(runtime: CasperRuntime, openConnections: () -> Unit) {
                 SettingsSectionV07.OVERVIEW -> SettingsOverview(runtime, openConnections)
                 SettingsSectionV07.ASSISTANT -> AssistantSettings(runtime)
                 SettingsSectionV07.VOICE -> VoicePresenceSettings(runtime)
+                SettingsSectionV07.APPEARANCE -> AppearanceSettings(runtime)
                 SettingsSectionV07.DEVICE -> DeviceSettings(runtime)
                 SettingsSectionV07.INTELLIGENCE -> IntelligenceSettings(runtime)
                 SettingsSectionV07.ADVANCED -> AdvancedSystemSettings(runtime, openConnections)
@@ -129,6 +131,7 @@ private fun SettingsSearchResults(
         Result("Connections", "Google, Gmail, GitHub, Monday, Microsoft, Spotify", "connect api oauth account gmail github monday microsoft spotify mail", connections = true),
         Result("Personality + Assistant", "Humor, directness, warmth, detail, challenge and slang", "personality humor directness warmth verbosity detail challenge slang style assistant proactive pulse alerts background", SettingsSectionV07.ASSISTANT),
         Result("Voice + Presence", "Wake word, speak replies, interrupt, voice profile", "voice tts speech wake word presence microphone interrupt", SettingsSectionV07.VOICE),
+        Result("Look + Feel", "Colors, density, animations and visual style", "appearance colors theme layout density animations vibe ui look feel", SettingsSectionV07.APPEARANCE),
         Result("Device Control", "Accessibility, overlay, notification access, permissions", "accessibility overlay notification permissions device control", SettingsSectionV07.DEVICE),
         Result("Local AI", "Install/import the local LiteRT-LM brain", "model ai local brain litert gemma hugging face", SettingsSectionV07.INTELLIGENCE),
         Result("Web Research", "Brave Search key and research capability", "web search brave research api key", SettingsSectionV07.INTELLIGENCE),
@@ -252,6 +255,14 @@ private fun VoicePresenceSettings(runtime: CasperRuntime) {
         }
         Spacer(Modifier.height(8.dp))
         VoiceSettingsCard(runtime)
+        Spacer(Modifier.height(18.dp))
+    }
+}
+
+@Composable
+private fun AppearanceSettings(runtime: CasperRuntime) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp)) {
+        AppearanceSettingsCard(runtime)
         Spacer(Modifier.height(18.dp))
     }
 }
