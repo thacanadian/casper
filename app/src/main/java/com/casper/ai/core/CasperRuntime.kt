@@ -537,6 +537,7 @@ class CasperRuntime(context: Context) {
         AssistantModeLevel.ASSISTANT -> "Be proactive with useful insights and multi-step planning. External writes still require confirmation."
         AssistantModeLevel.AUTONOMOUS -> "Be proactive and continue safe multi-step work without micro-asking. Ordinary WRITE actions may run automatically, but SENSITIVE, DESTRUCTIVE, and FINANCIAL boundaries still require confirmation or remain blocked."
     }
+    }
 
     companion object {
         private const val PENDING_ACTION_TTL_MS = 5L * 60L * 1000L
