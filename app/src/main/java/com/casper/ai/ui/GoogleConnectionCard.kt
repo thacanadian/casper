@@ -60,8 +60,8 @@ fun GoogleConnectionCard(runtime: CasperRuntime) {
         ActivityResultContracts.StartIntentSenderForResult()
     ) { result ->
         busy = false
-        if (result.resultCode != Activity.RESULT_OK) {
-            status = "Google authorization was canceled."
+        if (result.data == null) {
+            status = "Google authorization was cancelled or rejected. Verify the Android OAuth client package/SHA-1 and Google test-user access, then try again."
             return@rememberLauncherForActivityResult
         }
         val currentActivity = context.findActivity()

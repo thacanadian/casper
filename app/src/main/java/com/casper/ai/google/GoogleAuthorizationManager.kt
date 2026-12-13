@@ -9,6 +9,8 @@ import com.google.android.gms.auth.api.identity.Identity
 import com.google.android.gms.auth.api.identity.RevokeAccessRequest
 
 class GoogleAuthorizationManager(private val store: GoogleSessionStore) {
+    private var pendingRequestedScopes: List<String>? = null
+
     data class Connected(
         val accountEmail: String?,
         val grantedScopes: Set<String>,
@@ -24,8 +26,14 @@ class GoogleAuthorizationManager(private val store: GoogleSessionStore) {
         onConnected: (Connected) -> Unit,
         onError: (String) -> Unit,
     ) {
+        val requestedScopes = if (store.session() == null || store.hasFullCapability()) {
+            GoogleScopes.readOnly
+        } else {
+            GoogleScopes.all
+        }
+        pendingRequestedScopes = requestedScopes.map { it.scopeUri }
         val request = AuthorizationRequest.builder()
-            .setRequestedScopes(GoogleScopes.all)
+            .setRequestedScopes(requestedScopes)
             .build()
 
         Identity.getAuthorizationClient(activity)
@@ -36,7 +44,8 @@ class GoogleAuthorizationManager(private val store: GoogleSessionStore) {
                     if (pending != null) onResolution(pending)
                     else onError("Google authorization needs user consent, but Android returned no consent screen.")
                 } else {
-                    saveResult(result).fold(
+                    pendingRequestedScopes = null
+                    saveResult(result, requestedScopes.map { it.scopeUri }).fold(
                         onSuccess = onConnected,
                         onFailure = { onError(it.message ?: "Google authorization returned no usable access token.") },
                     )
@@ -50,7 +59,11 @@ class GoogleAuthorizationManager(private val store: GoogleSessionStore) {
     fun consumeResolution(activity: Activity, data: Intent?): Result<Connected> = runCatching {
         val result = Identity.getAuthorizationClient(activity)
             .getAuthorizationResultFromIntent(requireNotNull(data) { "Google returned no authorization data." })
-        saveResult(result).getOrThrow()
+        // Keep the exact scope set from before the external consent activity opened.
+        val requestedScopes = pendingRequestedScopes
+            ?: if (store.session() == null || store.hasFullCapability()) GoogleScopes.readOnlyStrings else GoogleScopes.allStrings
+        pendingRequestedScopes = null
+        saveResult(result, requestedScopes).getOrThrow()
     }
 
     fun disconnect(
@@ -73,11 +86,11 @@ class GoogleAuthorizationManager(private val store: GoogleSessionStore) {
             }
     }
 
-    private fun saveResult(result: AuthorizationResult): Result<Connected> = runCatching {
+    private fun saveResult(result: AuthorizationResult, requestedScopes: Collection<String>): Result<Connected> = runCatching {
         val token = result.accessToken?.trim().orEmpty()
         require(token.isNotBlank()) { "Google did not return an access token." }
         val scopes = result.grantedScopes?.toSet().orEmpty()
-        val missing = GoogleScopes.allStrings.filterNot(scopes::contains)
+        val missing = requestedScopes.filterNot(scopes::contains)
         require(missing.isEmpty()) {
             "Google connection is missing ${missing.size} requested permission${if (missing.size == 1) "" else "s"}. Reconnect and approve the new CASPER v0.5 permissions."
         }

@@ -126,8 +126,8 @@ fun ConnectionsPage(runtime: CasperRuntime) {
         ActivityResultContracts.StartIntentSenderForResult()
     ) { result ->
         busyProvider = null
-        if (result.resultCode != Activity.RESULT_OK) {
-            banner = "Google authorization was cancelled."
+        if (result.data == null) {
+            banner = "Google authorization was cancelled or rejected. Verify the Android OAuth client package/SHA-1 and Google test-user access, then try again."
             return@rememberLauncherForActivityResult
         }
         val currentActivity = context.findActivityForConnections()

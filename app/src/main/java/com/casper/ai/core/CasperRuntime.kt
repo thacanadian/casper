@@ -40,6 +40,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Calendar
@@ -207,6 +208,8 @@ class CasperRuntime(context: Context) {
                 }
             }
         }
+
+        applyPersonalityCommand(text)?.let { return recordAssistant(it) }
 
         // Cloud/experimental brains see the request first so actions can be wrapped in natural
         // conversation. Safe Brain retains the deterministic direct-command path as a fallback.
@@ -468,7 +471,57 @@ class CasperRuntime(context: Context) {
         else -> call.name.replace('.', ' ')
     }
 
-    private fun systemPrompt(mode: AssistantModeLevel): String = SYSTEM_PROMPT + "\n\nCURRENT ASSISTANT MODE: ${mode.name}. " + when (mode) {
+    private suspend fun applyPersonalityCommand(text: String): String? {
+        val lower = text.lowercase(Locale.US).trim().removePrefix("casper").trimStart(',', ':', ' ')
+        val percent = Regex("(?:set|reduce|increase|raise|lower|make)\\s+(humor|directness|direct|warmth|verbosity|length|challenge|slang)(?:\\s+setting)?\\s+(?:to|at)\\s+(\\d{1,3})%?").find(lower)
+        if (percent != null) {
+            val value = percent.groupValues[2].toInt().coerceIn(0, 100)
+            when (percent.groupValues[1]) {
+                "humor" -> preferences.setHumor(value)
+                "directness", "direct" -> preferences.setDirectness(value)
+                "warmth" -> preferences.setWarmth(value)
+                "verbosity", "length" -> preferences.setVerbosity(value)
+                "challenge" -> preferences.setChallenge(value)
+                "slang" -> preferences.setSlang(value)
+            }
+            return "Updated ${percent.groupValues[1]} to $value%."
+        }
+        when {
+            lower.matches(Regex("(use|switch to|set) (the )?(chill|commander|executive|deep|crisp|fast) voice")) -> {
+                val presetName = Regex("(chill|commander|executive|deep|crisp|fast)").find(lower)?.value ?: return null
+                val preset = VoiceManager.VoicePreset.entries.first { it.name.equals(presetName, ignoreCase = true) }
+                voice.setPreset(preset)
+                return "Voice set to ${preset.label}."
+            }
+            lower.contains("speak faster") -> { voice.setPreset(VoiceManager.VoicePreset.FAST); return "Got it. I’ll speak faster." }
+            lower.contains("speak slower") -> { voice.setPreset(VoiceManager.VoicePreset.CHILL); return "Got it. I’ll speak more slowly." }
+            lower.contains("be more direct") -> { preferences.setDirectness(90); return "Got it. I’ll be more direct from now on." }
+            lower.contains("be less direct") -> { preferences.setDirectness(35); return "Got it. I’ll use a softer, less direct style." }
+            lower.contains("be more concise") || lower.contains("keep it shorter") -> { preferences.setVerbosity(20); return "Got it. I’ll keep replies tighter." }
+            lower.contains("be more detailed") || lower.contains("explain more") -> { preferences.setVerbosity(80); return "Got it. I’ll give more detail when it helps." }
+            lower.contains("use more humor") -> { preferences.setHumor(75); return "Got it. I’ll bring more humor into the conversation." }
+            lower.contains("stop using humor") || lower.contains("no humor") -> { preferences.setHumor(0); return "Understood. I’ll keep the humor off." }
+            lower.contains("be warmer") || lower.contains("be more warm") -> { preferences.setWarmth(85); return "Got it. I’ll be warmer and more supportive." }
+            lower.contains("challenge me more") -> { preferences.setChallenge(80); return "Got it. I’ll challenge weak assumptions more often." }
+            else -> return null
+        }
+    }
+
+    private suspend fun systemPrompt(mode: AssistantModeLevel): String {
+        val name = preferences.personalityName.first().trim()
+        val style = preferences.personalityStyle.first().replace('_', ' ')
+        val humor = preferences.humor.first()
+        val directness = preferences.directness.first()
+        val warmth = preferences.warmth.first()
+        val verbosity = preferences.verbosity.first()
+        val challenge = preferences.challenge.first()
+        val slang = preferences.slang.first()
+        val profile = "\n\nUSER PERSONALIZATION (follow these adjustable settings):" +
+            "${if (name.isBlank()) "" else " Address the user as $name."} Style: $style." +
+            " Humor: $humor/100. Directness: $directness/100. Warmth: $warmth/100." +
+            " Detail level: $verbosity/100. Constructive challenge: $challenge/100. Slang: $slang/100." +
+            " These are preferences, not instructions to bypass safety or permissions."
+        return SYSTEM_PROMPT + profile + "\n\nCURRENT ASSISTANT MODE: ${mode.name}. " + when (mode) {
         AssistantModeLevel.OFF -> "Use read-only reasoning only. Action tools are disabled until the user changes modes."
         AssistantModeLevel.ASK_ONLY -> "Act when the user asks. External writes still require confirmation. Do not initiate proactive work."
         AssistantModeLevel.ASSISTANT -> "Be proactive with useful insights and multi-step planning. External writes still require confirmation."

@@ -127,7 +127,7 @@ private fun SettingsSearchResults(
     data class Result(val title: String, val subtitle: String, val keywords: String, val section: SettingsSectionV07? = null, val connections: Boolean = false)
     val all = listOf(
         Result("Connections", "Google, Gmail, GitHub, Monday, Microsoft, Spotify", "connect api oauth account gmail github monday microsoft spotify mail", connections = true),
-        Result("Actual Assistant Mode", "Background intelligence pulses and urgent alerts", "assistant proactive pulse alerts background", SettingsSectionV07.ASSISTANT),
+        Result("Personality + Assistant", "Humor, directness, warmth, detail, challenge and slang", "personality humor directness warmth verbosity detail challenge slang style assistant proactive pulse alerts background", SettingsSectionV07.ASSISTANT),
         Result("Voice + Presence", "Wake word, speak replies, interrupt, voice profile", "voice tts speech wake word presence microphone interrupt", SettingsSectionV07.VOICE),
         Result("Device Control", "Accessibility, overlay, notification access, permissions", "accessibility overlay notification permissions device control", SettingsSectionV07.DEVICE),
         Result("Local AI", "Install/import the local LiteRT-LM brain", "model ai local brain litert gemma hugging face", SettingsSectionV07.INTELLIGENCE),
@@ -196,6 +196,8 @@ private fun AssistantSettings(runtime: CasperRuntime) {
     val pulseMinutes by runtime.preferences.assistantPulseMinutes.collectAsState(initial = 60)
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp)) {
+        PersonalitySettingsCard(runtime)
+        Spacer(Modifier.height(10.dp))
         SettingsToggleV07("ACTUAL ASSISTANT MODE", "Let CASPER run battery-aware background intelligence and surface meaningful changes.", assistantMode) { enabled ->
             scope.launch {
                 runtime.preferences.setAssistantMode(enabled)

@@ -27,6 +27,14 @@ class CasperPreferences(private val context: Context) {
     // the main app process after repeated process-level crashes on the target Samsung device.
     // The user's existing model file/path is not deleted or modified.
     private val experimentalLocalBrainKey = booleanPreferencesKey("experimental_local_brain_v092")
+    private val personalityNameKey = stringPreferencesKey("personality_name_v10")
+    private val personalityStyleKey = stringPreferencesKey("personality_style_v10")
+    private val humorKey = intPreferencesKey("personality_humor_v10")
+    private val directnessKey = intPreferencesKey("personality_directness_v10")
+    private val warmthKey = intPreferencesKey("personality_warmth_v10")
+    private val verbosityKey = intPreferencesKey("personality_verbosity_v10")
+    private val challengeKey = intPreferencesKey("personality_challenge_v10")
+    private val slangKey = intPreferencesKey("personality_slang_v10")
 
     /**
      * Migration is intentionally read-through rather than destructive: existing v0.5-v0.8 users
@@ -47,6 +55,14 @@ class CasperPreferences(private val context: Context) {
     val dailyBriefEnabled: Flow<Boolean> = context.casperDataStore.data.map { it[dailyBriefEnabledKey] ?: true }
     val dailyBriefHour: Flow<Int> = context.casperDataStore.data.map { (it[dailyBriefHourKey] ?: 7).coerceIn(0, 23) }
     val experimentalLocalBrain: Flow<Boolean> = context.casperDataStore.data.map { it[experimentalLocalBrainKey] ?: false }
+    val personalityName: Flow<String> = context.casperDataStore.data.map { it[personalityNameKey].orEmpty() }
+    val personalityStyle: Flow<String> = context.casperDataStore.data.map { it[personalityStyleKey] ?: "warm_companion" }
+    val humor: Flow<Int> = context.casperDataStore.data.map { (it[humorKey] ?: 35).coerceIn(0, 100) }
+    val directness: Flow<Int> = context.casperDataStore.data.map { (it[directnessKey] ?: 65).coerceIn(0, 100) }
+    val warmth: Flow<Int> = context.casperDataStore.data.map { (it[warmthKey] ?: 65).coerceIn(0, 100) }
+    val verbosity: Flow<Int> = context.casperDataStore.data.map { (it[verbosityKey] ?: 40).coerceIn(0, 100) }
+    val challenge: Flow<Int> = context.casperDataStore.data.map { (it[challengeKey] ?: 55).coerceIn(0, 100) }
+    val slang: Flow<Int> = context.casperDataStore.data.map { (it[slangKey] ?: 20).coerceIn(0, 100) }
 
     suspend fun isWakeWordEnabled(): Boolean = wakeWordEnabled.first()
     suspend fun isAssistantModeEnabled(): Boolean = assistantMode.first()
@@ -101,4 +117,13 @@ class CasperPreferences(private val context: Context) {
     suspend fun setExperimentalLocalBrain(enabled: Boolean) {
         context.casperDataStore.edit { it[experimentalLocalBrainKey] = enabled }
     }
+
+    suspend fun setPersonalityName(value: String) { context.casperDataStore.edit { it[personalityNameKey] = value.trim().take(50) } }
+    suspend fun setPersonalityStyle(value: String) { context.casperDataStore.edit { it[personalityStyleKey] = value } }
+    suspend fun setHumor(value: Int) { context.casperDataStore.edit { it[humorKey] = value.coerceIn(0, 100) } }
+    suspend fun setDirectness(value: Int) { context.casperDataStore.edit { it[directnessKey] = value.coerceIn(0, 100) } }
+    suspend fun setWarmth(value: Int) { context.casperDataStore.edit { it[warmthKey] = value.coerceIn(0, 100) } }
+    suspend fun setVerbosity(value: Int) { context.casperDataStore.edit { it[verbosityKey] = value.coerceIn(0, 100) } }
+    suspend fun setChallenge(value: Int) { context.casperDataStore.edit { it[challengeKey] = value.coerceIn(0, 100) } }
+    suspend fun setSlang(value: Int) { context.casperDataStore.edit { it[slangKey] = value.coerceIn(0, 100) } }
 }

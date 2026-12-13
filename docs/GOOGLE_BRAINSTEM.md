@@ -102,7 +102,7 @@ This means interactive and wake-session Google access is supported, but truly un
 
 ## Test checklist
 
-After Google Cloud OAuth is configured and v0.5 access is approved:
+After Google Cloud OAuth is configured and access is approved:
 
 1. Read tests:
    - “Search Gmail for interview”
@@ -121,3 +121,7 @@ After Google Cloud OAuth is configured and v0.5 access is approved:
    - Verify pending, confirmed, completed/failed, and cancelled actions appear in CASPER's activity trace.
 7. Disconnect:
    - Revoke Google access and confirm future Google operations report that the connection needs to be restored.
+
+The first connection requests the read-only scopes only. After the account is connected, use
+**Upgrade Access** to request the additional write scopes. This keeps the initial consent screen
+small and makes a rejected write scope distinguishable from a failed initial sign-in.
