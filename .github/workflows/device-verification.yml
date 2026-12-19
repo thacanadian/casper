@@ -1,0 +1,39 @@
+name: Verify CASPER v0.12 on Android
+on:
+  push:
+    branches: [verify/casper-0.12-device]
+permissions:
+  contents: read
+jobs:
+  instrumentation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: d7c95ada3db84836ececaa8dd1d1636b90dbd9b3
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.5.0'
+      - name: Run the repository's runtime smoke tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo setfacl -m "u:$(whoami):rw" /dev/kvm
+          sdkmanager "emulator" "system-images;android-35;google_apis;x86_64"
+          echo no | avdmanager create avd --force --name casper_ci --package "system-images;android-35;google_apis;x86_64"
+          "$ANDROID_HOME/emulator/emulator" -avd casper_ci -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          trap 'adb emu kill >/dev/null 2>&1 || true' EXIT
+          timeout 6m bash -c 'adb wait-for-device; until [[ "$(adb shell getprop sys.boot_completed | tr -d "\r")" == "1" ]]; do sleep 3; done'
+          adb shell input keyevent 82
+          gradle -PemulatorBuild :app:connectedDebugAndroidTest --console=plain
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: CASPER-device-smoke-reports
+          path: app/build/reports/androidTests/
