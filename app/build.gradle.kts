@@ -10,14 +10,27 @@ android {
     defaultConfig {
         applicationId = "com.casper.ai"
         minSdk = 29
+        manifestPlaceholders["appLabel"] = if (providers.gradleProperty("previewBuild").isPresent) "CASPER Preview" else "CASPER"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         targetSdk = 37
-        versionCode = 12
-        versionName = "0.10.0"
+        versionCode = 14
+        versionName = "0.11.1"
 
         // CASPER is currently a private build for the user's modern Samsung device.
         // Restricting to arm64 keeps sherpa-onnx's native payload from multiplying across emulator ABIs.
         ndk {
-            abiFilters += "arm64-v8a"
+            abiFilters += if (providers.gradleProperty("emulatorBuild").isPresent) "x86_64" else "arm64-v8a"
+        }
+    }
+
+    buildTypes {
+        getByName("debug") {
+            if (providers.gradleProperty("previewBuild").isPresent) {
+                applicationIdSuffix = ".preview"
+                signingConfig = signingConfigs.getByName("debug").apply {
+                    storeFile = rootProject.file(".signing/preview.keystore")
+                }
+            }
         }
     }
 
@@ -72,8 +85,11 @@ dependencies {
     // Web research reader. Search providers remain swappable behind CASPER's research client.
     implementation("org.jsoup:jsoup:1.23.1")
 
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
     testImplementation("junit:junit:4.13.2")
     // Android's org.json classes are framework stubs in local JVM tests. Use the reference
     // implementation so parser tests exercise the same JSON behavior rather than returning stubs.
     testImplementation("org.json:json:20260719")
 }
+

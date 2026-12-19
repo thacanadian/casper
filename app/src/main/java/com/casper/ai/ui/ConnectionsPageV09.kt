@@ -17,6 +17,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -31,13 +32,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.casper.ai.ai.CloudBrainConfig
-import com.casper.ai.ai.OpenAiCloudBrain
 import com.casper.ai.connections.ConnectionConfigStore
 import com.casper.ai.connections.SpotifyPkceAuthManager
 import com.casper.ai.core.CasperRuntime
 import com.casper.ai.research.ResearchClient
 import com.casper.ai.security.SecretStore
+import com.casper.ai.voicemail.VoicemailToolExecutor
 
 private enum class ConnectionsModeV09 { ACCOUNTS, SETUP }
 
@@ -76,13 +76,14 @@ private fun ConnectionsExpansionPageV09(runtime: CasperRuntime) {
     val config = remember { ConnectionConfigStore(context) }
     val secrets = remember { SecretStore(context) }
     val research = remember { ResearchClient(secrets) }
-    val cloudBrain = remember { OpenAiCloudBrain(context) }
+    val voicemail = remember { VoicemailToolExecutor(context, runtime.memory) }
     var microsoftId by remember { mutableStateOf(config.microsoftClientId) }
     var spotifyId by remember { mutableStateOf(config.spotifyClientId) }
     var tavilyKey by remember { mutableStateOf("") }
-    var openAiKey by remember { mutableStateOf("") }
-    var cloudEnabled by remember { mutableStateOf(cloudBrain.config.enabled) }
-    var cloudModel by remember { mutableStateOf(cloudBrain.config.model) }
+    var voicemailEnabled by remember { mutableStateOf(voicemail.preferences.enabled) }
+    var voicemailCloudTranscription by remember { mutableStateOf(voicemail.preferences.allowCloudTranscription) }
+    var voicemailProtectContacts by remember { mutableStateOf(voicemail.preferences.protectKnownContacts) }
+    var voicemailProtectMissing by remember { mutableStateOf(voicemail.preferences.protectMissingTranscript) }
     var status by remember { mutableStateOf("") }
     var revision by remember { mutableStateOf(0) }
 
@@ -90,79 +91,55 @@ private fun ConnectionsExpansionPageV09(runtime: CasperRuntime) {
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text("CONNECTION SETUP // V0.10", color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-        Text("Existing secrets and OAuth tokens stay encrypted in the same Android Keystore vault used by earlier CASPER versions. v0.10 adds Cloud Brain without replacing Safe Brain.", color = TextMuted, fontSize = 11.sp, lineHeight = 16.sp)
+        Text("CONNECTION SETUP // V0.11", color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Text("Existing secrets and OAuth tokens stay encrypted in the same Android Keystore vault used by earlier CASPER versions. Provider switching preserves existing memory and Safe Brain.", color = TextMuted, fontSize = 11.sp, lineHeight = 16.sp)
+
+        ProviderSettingsCard(runtime)
 
         SetupCardV09(
-            "CASPER CLOUD BRAIN // OPENAI",
+            "VOICEMAIL INTELLIGENCE",
             when {
-                cloudBrain.isConfigured() -> "ONLINE · $cloudModel"
-                secrets.has(SecretStore.OPENAI_API_KEY) && !cloudEnabled -> "Configured · disabled"
-                else -> "Needs OpenAI API key for full conversational intelligence"
+                voicemail.hasNativeReadAccess() && voicemail.hasNativeWriteAccess() -> "DIRECT PROVIDER · read/write"
+                voicemail.hasNativeReadAccess() -> "DIRECT PROVIDER · read-only"
+                else -> "PHONE UI / TRANSCRIPT FALLBACK"
             },
         ) {
             Text(
-                "This is the smart conversational layer. CASPER still owns the tools, permissions, memory and phone actions; the model decides what you mean and talks naturally around the results. API usage is billed separately from a ChatGPT subscription.",
+                "CASPER can review voicemail transcripts, tell you what matters, and propose obvious junk for trash. Modern Android restricts direct voicemail audio/write access to eligible role/privileged apps, so CASPER uses Samsung/Google Phone visual-voicemail transcripts and Accessibility when direct provider access is unavailable.",
                 color = TextMuted,
                 fontSize = 11.sp,
                 lineHeight = 16.sp,
             )
-            OutlinedTextField(
-                value = openAiKey,
-                onValueChange = { openAiKey = it },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                label = { Text("OpenAI API key") },
-                supportingText = { Text("Encrypted with the existing Android Keystore. Never stored in CASPER memory or logs.") },
-                visualTransformation = PasswordVisualTransformation(),
+            VoicemailSettingToggleV0101("ENABLE", "Let CASPER review voicemail signals and transcripts.", voicemailEnabled) {
+                voicemailEnabled = it
+                voicemail.preferences.enabled = it
+                revision++
+            }
+            VoicemailSettingToggleV0101(
+                "CLOUD AUDIO TRANSCRIPTION",
+                "If Android exposes voicemail audio, allow CASPER to stream missing audio to OpenAI gpt-transcribe. CASPER does not save an audio copy.",
+                voicemailCloudTranscription,
+            ) {
+                voicemailCloudTranscription = it
+                voicemail.preferences.allowCloudTranscription = it
+                revision++
+            }
+            VoicemailSettingToggleV0101("PROTECT KNOWN CONTACTS", "Never auto-trash a voicemail whose number resolves to a saved contact.", voicemailProtectContacts) {
+                voicemailProtectContacts = it
+                voicemail.preferences.protectKnownContacts = it
+                revision++
+            }
+            VoicemailSettingToggleV0101("PROTECT NO-TRANSCRIPT MESSAGES", "Never auto-trash when CASPER cannot reliably read/transcribe the message.", voicemailProtectMissing) {
+                voicemailProtectMissing = it
+                voicemail.preferences.protectMissingTranscript = it
+                revision++
+            }
+            Text(
+                "Junk cleanup is confirmation-gated. Even after approval, a separate hard safety gate refuses known contacts, missing/ambiguous transcripts, and messages with appointment/job/client/medical/legal/financial/security signals.",
+                color = CasperCyan,
+                fontSize = 10.sp,
+                lineHeight = 15.sp,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                Button(onClick = {
-                    val clean = openAiKey.trim()
-                    if (clean.isBlank()) status = "Paste an OpenAI API key first."
-                    else {
-                        cloudBrain.saveApiKey(clean)
-                        cloudBrain.config.enabled = true
-                        cloudEnabled = true
-                        openAiKey = ""
-                        revision++
-                        runtime.memory.logActivity("cloud_brain_config", "OpenAI Cloud Brain credential saved in Android Keystore", "ok")
-                        status = "Cloud Brain enabled. Your next normal conversation will use $cloudModel."
-                    }
-                }) { Text("SAVE + ENABLE") }
-                if (secrets.has(SecretStore.OPENAI_API_KEY)) {
-                    Button(onClick = {
-                        cloudBrain.removeApiKey()
-                        revision++
-                        status = "Cloud Brain key removed. CASPER fell back to Safe Brain; other connections are untouched."
-                    }) { Text("REMOVE KEY") }
-                }
-            }
-            Text("MODEL", color = CasperPurple, fontFamily = FontFamily.Monospace, fontSize = 9.sp)
-            Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                listOf(
-                    CloudBrainConfig.DEFAULT_MODEL to "SMART / FAST",
-                    CloudBrainConfig.BEST_MODEL to "MAX",
-                ).forEach { (model, label) ->
-                    Button(
-                        onClick = {
-                            cloudBrain.config.model = model
-                            cloudModel = model
-                            revision++
-                            status = "Cloud Brain model set to $model."
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = if (cloudModel == model) CasperPurple else Color(0xFF101A22)),
-                    ) { Text(label, fontSize = 9.sp) }
-                }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                Button(onClick = {
-                    cloudBrain.config.enabled = !cloudEnabled
-                    cloudEnabled = cloudBrain.config.enabled
-                    revision++
-                    status = if (cloudEnabled) "Cloud Brain enabled." else "Cloud Brain disabled; Safe Brain remains available."
-                }) { Text(if (cloudEnabled) "DISABLE CLOUD" else "ENABLE CLOUD") }
-            }
         }
 
         SetupCardV09("MICROSOFT 365 / TEAMS", if (config.microsoftClientId.isBlank()) "Needs public Client ID" else "Client ID configured") {
@@ -278,3 +255,16 @@ private fun ConnectionRoadmapRow(name: String, use: String) {
         Text(use, color = TextMuted, fontSize = 10.sp)
     }
 }
+
+
+@Composable
+private fun VoicemailSettingToggleV0101(title: String, detail: String, checked: Boolean, onChecked: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Column(Modifier.weight(1f).padding(end = 10.dp)) {
+            Text(title, color = TextPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+            Text(detail, color = TextMuted, fontSize = 9.sp, lineHeight = 13.sp)
+        }
+        Switch(checked = checked, onCheckedChange = onChecked)
+    }
+}
+
