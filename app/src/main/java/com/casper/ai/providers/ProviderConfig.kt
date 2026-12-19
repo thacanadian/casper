@@ -12,7 +12,11 @@ class ProviderConfig(context: Context) {
         set(value) { prefs.edit().putBoolean("localOnly", value).putLong("consentGeneration", System.currentTimeMillis()).apply() }
     val consentGeneration: Long get() = prefs.getLong("consentGeneration", 0L)
     var endpoint: String
-        get() = prefs.getString("$selected.endpoint", "") ?: ""
+        get() {
+            val provider = selected
+            val default = if (provider == "vercel") "https://casper-theta-rosy.vercel.app" else ""
+            return prefs.getString("$provider.endpoint", default) ?: default
+        }
         set(value) { EndpointPolicy.validate(value); prefs.edit().putString("$selected.endpoint", value.trimEnd('/')).apply() }
     var model: String
         get() = prefs.getString("$selected.model", "") ?: ""
