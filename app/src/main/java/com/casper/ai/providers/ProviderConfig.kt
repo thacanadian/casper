@@ -6,7 +6,7 @@ class ProviderConfig(context: Context) {
     private val prefs = context.getSharedPreferences("casper_providers_v1", Context.MODE_PRIVATE)
     var selected: String
         get() = prefs.getString("selected", "local") ?: "local"
-        set(value) { require(value in setOf("local", "chatgpt", "ollama", "openclaw")); prefs.edit().putString("selected", value).apply() }
+        set(value) { require(value in setOf("local", "chatgpt", "ollama", "openclaw", "vercel")); prefs.edit().putString("selected", value).apply() }
     var localOnly: Boolean
         get() = prefs.getBoolean("localOnly", true)
         set(value) { prefs.edit().putBoolean("localOnly", value).putLong("consentGeneration", System.currentTimeMillis()).apply() }

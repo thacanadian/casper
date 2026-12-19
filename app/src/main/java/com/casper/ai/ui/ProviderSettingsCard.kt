@@ -1,5 +1,7 @@
 package com.casper.ai.ui
 
+import androidx.compose.foundation.text.selection.SelectionContainer
+import com.casper.ai.providers.cloudOrigin
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.layout.*
@@ -38,14 +40,14 @@ fun ProviderSettingsCard(runtime: CasperRuntime) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("CASPER BRAIN", color = CasperPurple)
             Text("Choose a provider. Existing memory stays on this phone. No paid API fallback.")
-            for ((id,label) in listOf("local" to "On-device", "chatgpt" to "ChatGPT plan", "ollama" to "Ollama", "openclaw" to "OpenClaw")) {
+            for ((id,label) in listOf("local" to "On-device", "chatgpt" to "ChatGPT plan", "vercel" to "CASPER Cloud (Vercel)", "ollama" to "Ollama", "openclaw" to "OpenClaw")) {
                 Row {
-                    RadioButton(selected == id, onClick = { config.selected = id; selected = id; runtime.cancelPendingAction() }, enabled = !busy)
+                    RadioButton(selected == id, onClick = { config.selected = id; selected = id; status = ""; runtime.cancelPendingAction(); runtime.refreshProviderStatus() }, enabled = !busy)
                     Text(label, modifier = Modifier.padding(top=12.dp))
                 }
             }
             Row {
-                Switch(localOnly, onCheckedChange = { localOnly = it; config.localOnly = it; runtime.cancelPendingAction() }, enabled = !busy)
+                Switch(localOnly, onCheckedChange = { localOnly = it; config.localOnly = it; runtime.cancelPendingAction(); runtime.refreshProviderStatus() }, enabled = !busy)
                 Text("Local-only mode", Modifier.padding(12.dp))
             }
             Text(if(localOnly) "Network inference is blocked." else "The current message and recent messages sent in this session may leave this phone. Saved memory, screen contents and background briefings stay local. For private conversations, turn local-only mode on.")
@@ -61,6 +63,22 @@ fun ProviderSettingsCard(runtime: CasperRuntime) {
                     }
                     TextButton(onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://chatgpt.com/settings/usage"))) }) { Text("Manage usage") }
                 }
+                "vercel" -> {
+                    Text("Every message needs a separate chat approval. Start with “plan:” for an ordered checklist. Other messages require your private Ollama server.")
+                    OutlinedTextField(endpoint, { endpoint = it; status = "" }, label = { Text("Vercel production HTTPS origin") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    Button(enabled = !busy, onClick = {
+                        status = runCatching {
+                            val origin = cloudOrigin(endpoint)
+                            runtime.cancelPendingAction()
+                            config.endpoint = origin
+                            endpoint = origin
+                            "Set CASPER_DEVICE_SHA256 in Vercel to this enrollment hash:\n" + runtime.vercelBrain.enrollmentDigest(origin)
+                        }.getOrElse { it.message ?: "Invalid origin." }
+                    }) { Text("Save and show enrollment hash") }
+                    Button(enabled = !busy && !localOnly && endpoint.isNotBlank() && endpoint == config.endpoint, onClick = {
+                        run { runtime.vercelBrain.status(endpoint) }
+                    }) { Text("Check cloud status") }
+                }
                 "ollama" -> {
                     OutlinedTextField(endpoint, { endpoint = it }, label = { Text("Private HTTPS Ollama server URL") }, modifier = Modifier.fillMaxWidth(), singleLine=true)
                     OutlinedTextField(model, { model = it }, label = { Text("Installed model name") }, modifier = Modifier.fillMaxWidth(), singleLine=true)
@@ -75,7 +93,7 @@ fun ProviderSettingsCard(runtime: CasperRuntime) {
                 run { "Provider test completed: " + runtime.networkBrain.respond("", "Reply with exactly: CASPER connected.", "") }
             }) { Text("Test connection") }
             if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-            if(status.isNotBlank()) Text(status)
+            if(status.isNotBlank()) SelectionContainer { Text(status) }
         }
     }
 }

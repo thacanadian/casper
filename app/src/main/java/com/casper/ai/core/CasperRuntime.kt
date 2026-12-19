@@ -71,11 +71,15 @@ class CasperRuntime(context: Context) {
     val providerConfig = ProviderConfig(appContext)
     val chatGptAuth = ChatGptAuth(appContext)
     val networkBrain = NetworkBrain(appContext, chatGptAuth)
+    val vercelBrain = VercelBrain(appContext)
+    private val cloudApproval = CloudApproval(android.os.SystemClock::elapsedRealtime)
     private val turnMutex = Mutex()
     private val liteRtBrain = LiteRtBrain(appContext)
     private val stopwatch = StopwatchStore(appContext)
     private var activeBrain: CasperBrain = fallbackBrain
     private var pendingAction: ToolCall? = null
+    private var pendingBrain: CasperBrain? = null
+    private var pendingProvider = ""
     private var pendingCheckpoint: AgentCheckpoint? = null
     private var pendingActionCreatedAt: Long = 0L
 
@@ -142,6 +146,7 @@ class CasperRuntime(context: Context) {
 
     fun refreshProviderStatus() {
         _modelLabel.value = when {
+            providerConfig.selected == "vercel" -> if (providerConfig.localOnly) "Vercel paused · local-only" else "Vercel · approval per message"
             providerConfig.selected == "chatgpt" && providerConfig.localOnly -> "ChatGPT paused · local-only"
             providerConfig.selected == "chatgpt" && !chatGptAuth.connected() -> "ChatGPT · sign in needed"
             providerConfig.selected == "chatgpt" -> "ChatGPT · direct"
@@ -186,6 +191,18 @@ class CasperRuntime(context: Context) {
             return recordAssistant("I kept that private and did not send it to a network provider. Use CASPER Mind for encrypted private facts; avoid putting credentials in chat.")
         }
 
+        if (brain === vercelBrain && text.trimEnd('.', '!', '?').equals("send to cloud", ignoreCase = true)) {
+            val draft = cloudApproval.take(providerConfig.endpoint, providerConfig.consentGeneration)
+            if (draft == null) return recordAssistant("No pending cloud message. Ask again to preview one.")
+            _status.value = CasperStatus.THINKING
+            return try { recordAssistant(vercelBrain.sendApproved(draft)) }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { recordAssistant("Vercel unavailable: " + (e.message ?: "Connection failed.")) }
+            finally { _status.value = CasperStatus.IDLE }
+        }
+        val hadCloudDraft = cloudApproval.discard()
+        if (hadCloudDraft && text.equals("cancel", ignoreCase = true)) return recordAssistant("Cloud request cancelled.")
+
         if (pendingAction != null && permissionEngine.userExplicitlyDenied(text)) {
             val cancelled = pendingAction
             cancelPendingAction()
@@ -199,8 +216,8 @@ class CasperRuntime(context: Context) {
         if (pendingAction != null && confirmationText.startsWith("confirm ")) {
             return recordAssistant("Please say only ‘confirm’ to approve the pending action, or ‘cancel’ to stop it.")
         }
-        if (pendingAction != null && isExactConfirmation) {
-            if (brain !== activeBrain && brain !== fallbackBrain) {
+        if (pendingAction != null && (isExactConfirmation || permissionEngine.userExplicitlyConfirmed(text))) {
+            if (brain !== pendingBrain || pendingProvider != providerConfig.selected) {
                 cancelPendingAction()
                 return recordAssistant("I cancelled that approval because the selected provider changed. Ask again if you still want the action.")
             }
@@ -216,7 +233,7 @@ class CasperRuntime(context: Context) {
                 memory.logActivity("tool_confirmed", "${call.name}: ${result.output}", if (result.ok) "ok" else "error")
 
                 if (checkpoint == null) return recordAssistant(result.output)
-                if (brain === fallbackBrain || brain === networkBrain) {
+                if (brain === fallbackBrain || brain === networkBrain || brain === vercelBrain) {
                     return recordAssistant("${result.output}\n\nThat approved step completed. Safe Brain is active, so I stopped before resuming the model-driven part of the old action chain.")
                 }
 
@@ -235,7 +252,7 @@ class CasperRuntime(context: Context) {
                     recordAssistant(response)
                 } catch (confirmation: ConfirmationRequiredException) {
                     if (brain === liteRtBrain) endNativeAttempt()
-                    setPending(confirmation.call, confirmation.checkpoint)
+                    setPending(brain, confirmation.call, confirmation.checkpoint)
                     recordAssistant("Done with the approved step: ${result.output}\n\nNext I’m ready to ${friendlyAction(confirmation.call)}. ${confirmation.explanation} Say ‘confirm’ for this next action. The earlier approval does not carry over.")
                 } catch (t: Throwable) {
                     if (brain === liteRtBrain) endNativeAttempt()
@@ -251,7 +268,7 @@ class CasperRuntime(context: Context) {
 
         // Cloud/experimental brains see the request first so actions can be wrapped in natural
         // conversation. Safe Brain retains the deterministic direct-command path as a fallback.
-        if (brain === fallbackBrain || brain === networkBrain) {
+        if (brain === fallbackBrain || brain === networkBrain || brain === vercelBrain) {
             parseClockDirect(text)?.let { rawCall ->
                 val call = toolRegistry.normalize(rawCall) ?: rawCall
                 val result = toolRegistry.execute(call)
@@ -268,7 +285,7 @@ class CasperRuntime(context: Context) {
                         return recordAssistant(result.output)
                     }
                     is PermissionDecision.Confirm -> {
-                        setPending(call)
+                        setPending(brain, call)
                         return recordAssistant("I can do that. ${decision.reason} Say ‘confirm’ and I’ll ${friendlyAction(call)}. This approval expires in 5 minutes.")
                     }
                     is PermissionDecision.Deny -> return recordAssistant(decision.reason)
@@ -278,8 +295,16 @@ class CasperRuntime(context: Context) {
 
         return try {
             _status.value = CasperStatus.THINKING
-            if ((brain === networkBrain || brain === fallbackBrain) && (text.contains("remember", true) || text.contains("about me", true))) {
+            if ((brain === networkBrain || brain === vercelBrain || brain === fallbackBrain) && (text.contains("remember", true) || text.contains("about me", true))) {
                 return recordAssistant("Your memory stays on this phone.\n" + (mind.buildMindContext(text, 8) + "\n" + memory.buildRelevantContext(text, 8)).trim().ifBlank { "I have saved this conversation locally. Open Mind to review your facts." })
+            }
+            if (brain === vercelBrain) {
+                if (providerConfig.endpoint.isBlank()) return recordAssistant("Set the Vercel origin in Connections → More Setup first.")
+                cancelPendingAction()
+                val draft = try { cloudApproval.stage(providerConfig.endpoint, text, providerConfig.consentGeneration) }
+                    catch (e: IllegalArgumentException) { return recordAssistant(e.message ?: "Invalid cloud request.") }
+                val destination = if (draft.mode == "reason") " and its configured private Ollama server" else ""
+                return recordAssistant("Send this message to ${draft.origin}$destination?\n\n${draft.text}\n\nSay ‘send to cloud’ within two minutes, or ‘cancel’.")
             }
             val context = buildRuntimeContext(text, memoryLimit = if (brain === fallbackBrain) 8 else 16)
             if (brain === fallbackBrain) {
@@ -293,7 +318,7 @@ class CasperRuntime(context: Context) {
             recordAssistant(response)
         } catch (confirmation: ConfirmationRequiredException) {
             if (brain === liteRtBrain) endNativeAttempt()
-            setPending(confirmation.call, confirmation.checkpoint)
+            setPending(brain, confirmation.call, confirmation.checkpoint)
             recordAssistant("I’m ready to ${friendlyAction(confirmation.call)}. ${confirmation.explanation} Say ‘confirm’ to proceed. Approval expires in 5 minutes, and it covers only this action.")
         } catch (t: Throwable) {
             if (brain === liteRtBrain) endNativeAttempt()
@@ -365,15 +390,20 @@ class CasperRuntime(context: Context) {
     }
 
     fun cancelPendingAction(): Boolean {
+        val hadCloudDraft = cloudApproval.discard()
         val hadPending = pendingAction != null
         pendingAction = null
         pendingCheckpoint = null
         pendingActionCreatedAt = 0L
         if (hadPending) memory.logActivity("tool_cancelled", "Pending external action and resumable checkpoint cancelled by user", "ok")
-        return hadPending
+        return hadPending || hadCloudDraft
     }
 
     private fun selectBrain(): CasperBrain {
+        if (!providerConfig.localOnly && providerConfig.selected == "vercel") {
+            refreshProviderStatus()
+            return vercelBrain
+        }
         if (!providerConfig.localOnly && providerConfig.selected in setOf("chatgpt", "ollama", "openclaw")) {
             refreshProviderStatus()
             return networkBrain
@@ -414,7 +444,9 @@ class CasperRuntime(context: Context) {
         return memory.recentInsights(30).none { it.kind == "assistant_daily_brief" && it.createdAt >= cutoff }
     }
 
-    private fun setPending(call: ToolCall, checkpoint: AgentCheckpoint? = null) {
+    private fun setPending(brain: CasperBrain, call: ToolCall, checkpoint: AgentCheckpoint? = null) {
+        pendingBrain = brain
+        pendingProvider = providerConfig.selected
         pendingAction = call
         pendingCheckpoint = checkpoint
         pendingActionCreatedAt = System.currentTimeMillis()

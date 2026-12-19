@@ -140,3 +140,7 @@ Tokens are encrypted with Android Keystore and never committed to the repository
 The repository builds an arm64 debug APK in GitHub Actions and preserves a stable development signing certificate for Android OAuth configuration.
 
 See `docs/ARCHITECTURE.md`, `docs/PRESENCE.md`, `docs/GOOGLE_BRAINSTEM.md`, `docs/ROADMAP.md`, and the v0.5 Work Graph/security docs.
+
+### Optional Vercel backend
+
+CASPER Cloud adds per-message approved task planning and optional private Ollama reasoning. Deployment, S24 enrollment and test instructions are in [the backend guide](backend/README.md).
