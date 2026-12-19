@@ -1,0 +1,12 @@
+{
+  "name": "casper-cloud",
+  "private": true,
+  "type": "module",
+  "engines": { "node": "24.x" },
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "lint": "tsc --noEmit",
+    "build": "npm run lint && npm test && tsc --noEmit false --outDir .compiled --rewriteRelativeImportExtensions"
+  },
+  "devDependencies": { "@types/node": "24.10.1", "typescript": "5.9.3" }
+}

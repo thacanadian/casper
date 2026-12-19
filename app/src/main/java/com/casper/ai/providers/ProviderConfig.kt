@@ -6,13 +6,17 @@ class ProviderConfig(context: Context) {
     private val prefs = context.getSharedPreferences("casper_providers_v1", Context.MODE_PRIVATE)
     var selected: String
         get() = prefs.getString("selected", "local") ?: "local"
-        set(value) { require(value in setOf("local", "chatgpt", "ollama", "openclaw")); prefs.edit().putString("selected", value).apply() }
+        set(value) { require(value in setOf("local", "chatgpt", "ollama", "openclaw", "vercel")); prefs.edit().putString("selected", value).apply() }
     var localOnly: Boolean
         get() = prefs.getBoolean("localOnly", true)
         set(value) { prefs.edit().putBoolean("localOnly", value).putLong("consentGeneration", System.currentTimeMillis()).apply() }
     val consentGeneration: Long get() = prefs.getLong("consentGeneration", 0L)
     var endpoint: String
-        get() = prefs.getString("$selected.endpoint", "") ?: ""
+        get() {
+            val provider = selected
+            val default = if (provider == "vercel") "https://casper-theta-rosy.vercel.app" else ""
+            return prefs.getString("$provider.endpoint", default) ?: default
+        }
         set(value) { EndpointPolicy.validate(value); prefs.edit().putString("$selected.endpoint", value.trimEnd('/')).apply() }
     var model: String
         get() = prefs.getString("$selected.model", "") ?: ""

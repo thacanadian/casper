@@ -1,0 +1,8 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "installCommand": "npm ci --prefix backend",
+  "buildCommand": "npm run build --prefix backend",
+  "outputDirectory": "backend/public",
+  "functions": { "api/assist.mjs": { "maxDuration": 30 } }
+}
