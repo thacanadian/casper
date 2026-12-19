@@ -13,8 +13,8 @@ android {
         manifestPlaceholders["appLabel"] = if (providers.gradleProperty("previewBuild").isPresent) "CASPER Preview" else "CASPER"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         targetSdk = 37
-        versionCode = 14
-        versionName = "0.11.1"
+        versionCode = 15
+        versionName = "0.12.0"
 
         // CASPER is currently a private build for the user's modern Samsung device.
         // Restricting to arm64 keeps sherpa-onnx's native payload from multiplying across emulator ABIs.
