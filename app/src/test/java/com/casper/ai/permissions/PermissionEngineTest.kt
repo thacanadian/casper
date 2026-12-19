@@ -59,6 +59,14 @@ class PermissionEngineTest {
     }
 
     @Test
+    fun ambiguousConfirmationAndScreenTapsStayGated() {
+        engine.setAssistantMode(AssistantModeLevel.AUTONOMOUS)
+        assertTrue(engine.evaluate(ToolCall("android.tap", risk = ActionRisk.WRITE)) is PermissionDecision.Confirm)
+        assertFalse(engine.userExplicitlyConfirmed("confirm nothing yet"))
+        assertFalse(engine.userExplicitlyConfirmed("go ahead and explain first"))
+    }
+
+    @Test
     fun cancellationLanguageIsRecognized() {
         listOf("cancel", "no", "never mind", "don't do it", "abort", "don't send it").forEach {
             assertTrue("Expected cancellation: $it", engine.userExplicitlyDenied(it))
@@ -68,3 +76,4 @@ class PermissionEngineTest {
         }
     }
 }
+

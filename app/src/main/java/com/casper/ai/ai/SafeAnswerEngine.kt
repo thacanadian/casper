@@ -21,13 +21,13 @@ import java.util.Locale
 class SafeAnswerEngine(context: Context) {
     private val research = ResearchClient(SecretStore(context.applicationContext))
 
-    suspend fun answer(question: String, memoryContext: String = ""): String = withContext(Dispatchers.IO) {
+    suspend fun answer(question: String, memoryContext: String = "", allowNetwork: Boolean = false): String = withContext(Dispatchers.IO) {
         val clean = question.trim()
         if (clean.isBlank()) return@withContext ""
 
         commonDeterministicAnswer(clean)?.let { return@withContext it }
 
-        if (research.hasSearchProvider()) {
+        if (allowNetwork && research.hasSearchProvider()) {
             research.search(clean, 4).getOrNull()?.takeIf { it.isNotEmpty() }?.let { rows ->
                 val top = rows.first()
                 val extra = rows.drop(1).firstOrNull { it.snippet.isNotBlank() }
@@ -42,13 +42,13 @@ class SafeAnswerEngine(context: Context) {
             }
         }
 
-        wikipediaAnswer(clean)?.let { return@withContext it }
+        if (allowNetwork) wikipediaAnswer(clean)?.let { return@withContext it }
 
         val memoryHint = memoryContext.lineSequence().firstOrNull { it.isNotBlank() }?.take(220)
         buildString {
             append("Safe Brain is active, so I kept the app alive instead of invoking the local model that was crashing this device. ")
             if (memoryHint != null) append("I still have your local context. ")
-            append("I can handle direct phone, notification, Google, Monday, GitHub and web commands normally. For open-ended reasoning, configure Tavily/Brave or explicitly re-enable the experimental local core in Assistant settings.")
+            append("I can handle direct phone, notification, Google, Monday, GitHub and web commands normally. For open-ended reasoning, tap ChatGPT · connect / manage on the CORE page to sign in directly to ChatGPT, or enable an installed on-device model in Assistant settings.")
         }
     }
 
@@ -101,3 +101,4 @@ class SafeAnswerEngine(context: Context) {
         }
     }
 }
+

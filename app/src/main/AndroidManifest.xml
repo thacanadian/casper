@@ -19,6 +19,11 @@
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
     <queries>
+        <package android:name="com.samsung.android.dialer" />
+        <package android:name="com.google.android.dialer" />
+        <package android:name="com.android.dialer" />
+        <intent><action android:name="android.speech.RecognitionService" /></intent>
+        <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
@@ -28,13 +33,21 @@
     <application
         android:name=".CasperApplication"
         android:allowBackup="false"
+        android:networkSecurityConfig="@xml/network_security_config"
         android:icon="@drawable/ic_casper"
-        android:label="CASPER"
+        android:label="${appLabel}"
         android:supportsRtl="true"
         android:theme="@style/Theme.Casper">
 
         <uses-native-library android:name="libvndksupport.so" android:required="false" />
         <uses-native-library android:name="libOpenCL.so" android:required="false" />
+
+        <activity android:name=".drive.CasperDriveActivity" android:exported="true" android:screenOrientation="unspecified">
+            <intent-filter>
+                <action android:name="com.casper.ai.action.OPEN_DRIVE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
 
         <activity
             android:name=".MainActivity"
@@ -81,7 +94,7 @@
 
         <service
             android:name=".services.CasperQuickTileService"
-            android:label="CASPER"
+            android:label="${appLabel}"
             android:icon="@drawable/ic_casper_tile"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"
             android:exported="true">
@@ -118,3 +131,4 @@
 
     </application>
 </manifest>
+

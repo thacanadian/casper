@@ -18,6 +18,10 @@ class PermissionEngine {
             return PermissionDecision.Deny("Financial write actions are disabled in this build. Read-only finance can be added later.")
         }
         if (explicitlyConfirmed) return PermissionDecision.Allow
+        if (call.name in setOf("android.tap", "android.tap_coordinates")) {
+            return if (assistantMode.toolsEnabled) PermissionDecision.Confirm("A tap can submit or send information in another app.")
+            else PermissionDecision.Deny("CASPER action tools are off.")
+        }
 
         if (!assistantMode.toolsEnabled && call.risk != ActionRisk.READ_ONLY) {
             return PermissionDecision.Deny("CASPER action tools are off. Switch Assistant Mode to Ask Only, Assistant, or Autonomous to let me act on the device.")
@@ -41,7 +45,7 @@ class PermissionEngine {
         return value in setOf(
             "confirm", "yes confirm", "yes, confirm", "do it", "go ahead", "proceed",
             "send it", "yes do it", "yes, do it", "make it happen", "approved", "approve"
-        ) || value.startsWith("confirm ") || value.startsWith("go ahead and ")
+        )
     }
 
     fun userExplicitlyDenied(text: String): Boolean {
@@ -55,3 +59,4 @@ class PermissionEngine {
 
     private fun normalized(text: String): String = text.trim().lowercase(Locale.US).trimEnd('.', '!', '?')
 }
+
