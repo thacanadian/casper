@@ -4,7 +4,7 @@ CASPER can organize tasks on Vercel without a model. For open-ended questions, t
 
 ## Deploy
 
-1. Import `thacanadian/casper` into your personal Vercel Hobby workspace. Choose the root directory `backend`, framework **Other**, Node **24.x**, and production branch `main`. Keep Git-connected production and preview deployments enabled. The checked-in build runs the type checker and tests before deployment.
+1. Import `thacanadian/casper` into your personal Vercel Hobby workspace. The repository root and `backend` are both supported project roots. Choose framework **Other**, Node **24.x**, and production branch `main`. Keep Git-connected production and preview deployments enabled. The checked-in build runs the type checker and tests before deployment.
 2. Open the deployment's **production** origin followed by `/api/status`. Expect JSON containing `"service":"casper"`, `"version":1` and `"status":"ok"`. Status is public and contains no device or model information.
 3. On the S24, open **Connections → More Setup → CASPER Cloud (Vercel)**. Enter the production HTTPS origin and tap **Save and show enrollment hash**. Only the phone holds the bearer credential. It is generated separately for each origin and stored using the existing Android Keystore vault.
 4. Add the displayed hash as the Vercel **Production** environment variable `CASPER_DEVICE_SHA256`. Redeploy. Keep production values out of Preview. For preview integration tests, enroll an independent device credential against that preview origin and use separately scoped values. Anyone running a trusted preview with real upstream credentials can access that upstream.
